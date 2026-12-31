@@ -19,5 +19,11 @@ import app.retailo.shop.data.*
         background = Color(0xff111522), surface = Color(0xff1c2232), onPrimary = Color(0xff121528))
     else lightColorScheme(primary = brand, onPrimary = Color.White, background = Canvas,
         surface = Color.White, onSurface = Ink, onBackground = Ink)
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = scheme.copy(
+        primaryContainer = androidx.compose.ui.graphics.lerp(scheme.surface,scheme.primary,.12f),
+        onPrimaryContainer = scheme.primary,
+        onSurfaceVariant = if(dark) Color(0xffabb5c9) else Color(0xff58667b),
+        outlineVariant = if(dark) Color(0xff313b50) else Color(0xffe3e7ef),
+        outline = if(dark) Color(0xff8390a5) else Color(0xffa6afbf)
+    ), typography = RetailoType, content = content)
 }

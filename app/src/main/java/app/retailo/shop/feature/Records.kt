@@ -27,7 +27,7 @@ import org.json.JSONArray
             buy -> History("purchases?supplierId=${v.arg}","purchases")
             v.arg.isNotBlank() -> History("orders?customerId=${v.arg}&allDates=true","rows")
             else -> {
-                Field("Bill number or customer",term) { term = it }
+                Field("Bill number or customer",term,kind = "search") { term = it }
                 Range { dates -> History("orders/history?$dates&q=${search.url()}","orders") }
             }
         }
@@ -45,7 +45,7 @@ import org.json.JSONArray
                 if (result.has("summary")) item {
                     Panel(true) { PairRow("${result.o("summary").s("count")} bills",result.o("summary").rs("sales")) }
                 }
-                if(rows.isEmpty()) item { Hint("No records found.") }
+                if(rows.isEmpty()) item { Empty(if(buy) Mark.Truck else Mark.Bills,if(buy) "No purchases yet" else "No bills found") }
                 items(rows,key = { it.id }) { record ->
                     val name = if(buy) record.s("supplierName") else record.o("customer").name
                     val title = join("#" + record.s(if(buy) "number" else "dailyToken"),name)

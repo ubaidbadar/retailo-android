@@ -69,11 +69,11 @@ fun Obj.matchesProduct(term: String) = term.isBlank() || join(name,s("brand"),s(
                 if (can("menu:update")) item {
                     Row { Link("+ Product") { go("productEdit","New product") }; Link("Import") { go("importProducts","Import products") }; Link("Categories") { go("categories","Categories") } }
                 }
-                if (shown.isEmpty()) item { Hint("No products found.") }
+                if (shown.isEmpty()) item { Empty(Mark.Box,"No products found","Try another name, barcode or category.") }
                 items(shown,key = { it.id }) { p ->
                     val sizes = p.rows("sizes")
                     Entry(p.name,join(p.s("brand"), "${sizes.sumOf { it.optDouble("stock",0.0) }} ${p.s("unit")}", if(p.optBoolean("hidden")) "Hidden" else ""),
-                        sizes.firstOrNull()?.rs("price").orEmpty(), p.s("photo")) { go("product",p.name,p.id) }
+                        sizes.firstOrNull()?.rs("price").orEmpty(), p.s("photo"),mark = Mark.Box) { go("product",p.name,p.id) }
                 }
             }
         }

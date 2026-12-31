@@ -29,7 +29,7 @@ import android.net.Uri
             var q by rememberSaveable { mutableStateOf("") }
             var filter by rememberSaveable { mutableStateOf(if(v.route == "khata") "khata" else "all") }
             Column(Modifier.padding(horizontal = gutter)) {
-                Field("Find by name or phone",q) { q = it }
+                Field("Find by name or phone",q,kind = "search") { q = it }
                 if (!supplier) Choices(listOf("all","khata","vip","inactive"),filter) { filter = it }
                 if (edit) Link("+ New ${title.lowercase()}") { go(title.lowercase()+"Edit","New ${title.lowercase()}") }
                 if(!supplier && can("customers:import")) Link("Import CSV") { go("importCustomers","Import customers") }
@@ -38,9 +38,9 @@ import android.net.Uri
                 Load(if (supplier) path else "customers?segment=$filter&q=${term.url()}") { result ->
                     val people = result.rows().filter { !supplier || join(it.name,it.s("phone")).contains(q,true) }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if(people.isEmpty()) item { Hint("No matches yet.") }
+                        if(people.isEmpty()) item { Empty(Mark.People,if(q.isBlank()) "No contacts here yet" else "No matching contacts") }
                         items(people,key = { it.id }) { row ->
-                            Entry(row.name,row.s("phone"),row.rs(balance)) { go(title.lowercase(),row.name,row.id) }
+                            Entry(row.name,row.s("phone"),row.rs(balance),initials = true) { go(title.lowercase(),row.name,row.id) }
                         }
                     }
                 }

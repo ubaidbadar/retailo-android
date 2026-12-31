@@ -11,13 +11,17 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     val context = LocalContext.current
     var unavailable by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Field("Product or barcode",value,modifier = Modifier.weight(1f),change = change)
-        Spacer(Modifier.width(4.dp))
-        Link("Scan") {
+        Field("Product or barcode",value,kind = "search",modifier = Modifier.weight(1f),change = change)
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.material3.FilledTonalIconButton(onClick = {
             unavailable = false
             GmsBarcodeScanning.getClient(context).startScan()
                 .addOnSuccessListener { result -> result.rawValue?.let(change) }
                 .addOnFailureListener { unavailable = true }
+        },modifier = Modifier.size(52.dp),shape = control,
+            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = colors.primaryContainer,contentColor = colors.primary)) {
+            Glyph(Mark.Scan,description = "Scan barcode")
         }
     }
     if (unavailable) Hint("Scanner unavailable. Enter the barcode or use a connected scanner.")

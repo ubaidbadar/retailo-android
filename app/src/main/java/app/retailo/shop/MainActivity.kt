@@ -24,7 +24,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -72,7 +74,16 @@ class MainActivity : ComponentActivity() {
         val holder = key(scopeKey) { rememberSaveableStateHolder() }
         BackHandler(stack.size > 1 || busy) { back() }
         Scaffold(Modifier.imePadding(), bottomBar = {
-            if (stack.size == 1 && current.route in listOf("home","orders","more")) Tabs()
+            if (stack.size == 1 && current.route in listOf("home","orders","more")) {
+                Column(Modifier.navigationBarsPadding()) {
+                    if(current.route == "home" && can("orders:create")) {
+                        Box(Modifier.padding(horizontal = gutter,vertical = 4.dp)) {
+                            Action("+ New bill",branch.id.isNotBlank() && !busy) { go("sale","New bill") }
+                        }
+                    }
+                    Tabs()
+                }
+            }
         }) { inset ->
             Column(Modifier.padding(inset).fillMaxSize()) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
@@ -94,17 +105,7 @@ class MainActivity : ComponentActivity() {
                         }
                         holder.SaveableStateProvider(visit.serial) {
                             Column(Modifier.fillMaxSize().background(colors.background)) {
-                                Row(Modifier.fillMaxWidth().height(60.dp).padding(end = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    if (stack.indexOf(visit) > 0) IconButton({ back() }) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                                    } else Spacer(Modifier.width(gutter))
-                                    Text(visit.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                    if (visit.route == "stores" && store.id.isBlank()) Link("Sign out", true) { signOut() }
-                                    else if (visit.route in listOf("home","orders","products","customers","cash","purchases","suppliers","inbox"))
-                                        IconButton({ refresh++ }) { Icon(Icons.Default.Refresh, "Refresh") }
-                                }
+                                Header(visit)
                                 CompositionLocalProvider(LocalVisit provides visit) { Screen(visit) }
                             }
                         }
@@ -123,20 +124,70 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
+private val authScreens = setOf("login","signup","forgot","reset","verify")
+private val refreshable = setOf("home","orders","products","customers","cash","purchases","suppliers","inbox","khata","thread")
+
+@Composable private fun Shop.Header(visit: Visit) {
+    val home = visit.route == "home"
+    val auth = visit.route in authScreens
+    val hasBack = stack.indexOf(visit) > 0
+    Row(Modifier.fillMaxWidth().heightIn(min = if(home || auth) 68.dp else 58.dp).padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if(hasBack) IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back") }
+        else Spacer(Modifier.width(gutter))
+        when {
+            auth -> {
+                Image(painterResource(R.drawable.retailo),null,Modifier.size(32.dp))
+                Spacer(Modifier.width(9.dp))
+                Text("Retailo",style = MaterialTheme.typography.titleLarge,fontSize = 21.sp)
+            }
+            home -> {
+                Row(Modifier.weight(1f).clip(control).clickable(enabled = !terminal && !busy) { go("stores","Your stores") }
+                    .padding(vertical = 6.dp),verticalAlignment = Alignment.CenterVertically) {
+                    val logo = store.s("logo")
+                    if(logo.isBlank()) Tile(Mark.Store)
+                    else coil.compose.AsyncImage(if(logo.startsWith("/")) BuildConfig.API + logo else logo,null,Modifier.size(42.dp).clip(control))
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(visit.title,style = MaterialTheme.typography.titleLarge,fontSize = 20.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(branch.name.ifBlank { "Choose a branch" },Modifier.weight(1f,fill = false),
+                                color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                            if (!terminal) Glyph(Mark.Down,Modifier.size(16.dp),colors.onSurfaceVariant)
+                        }
+                    }
+                }
+                if(terminal) Link("Lock") { lockCounter() }
+            }
+            else -> Text(visit.title,Modifier.weight(1f),style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,overflow = TextOverflow.Ellipsis)
+        }
+        if (visit.route == "stores" && store.id.isBlank()) Link("Sign out",true) { signOut() }
+        else if (visit.route in refreshable) IconButton({ refresh++ }) {
+            Icon(Icons.Default.Refresh,"Refresh",tint = colors.onSurfaceVariant)
+        }
+    }
+}
+
+private val tabs = listOf(Triple("home","Home",Mark.Home),Triple("orders","Bills",Mark.Bills),Triple("more","More",Mark.Grid))
+
 @Composable private fun Shop.Tabs() {
-    Surface(Modifier.navigationBarsPadding().padding(12.dp, 8.dp), shape = CircleShape, shadowElevation = 4.dp, color = colors.surface) {
-        Row(Modifier.fillMaxWidth().height(64.dp).padding(6.dp)) {
-            listOf(Triple("home","Home", Icons.Default.Home), Triple("orders","Bills",Icons.AutoMirrored.Filled.List),
-                Triple("more","More",Icons.Default.MoreVert)).forEach { (route,title,icon) ->
+    Surface(Modifier.padding(horizontal = gutter,vertical = 8.dp), shape = CircleShape, border = BorderStroke(1.dp,colors.outlineVariant),
+        shadowElevation = 2.dp, color = colors.surface) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(5.dp)) {
+            tabs.forEach { (route,title,icon) ->
                 if (route != "orders" || can("orders:view")) {
                     val active = page.route == route
-                    val tint = animateColorAsState(if (active) colors.primary else colors.surface, label = "Tab")
-                    Row(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).drawBehind { drawRect(tint.value) }
-                        .semantics { selected = active; role = Role.Tab }.clickable(enabled = !active && !busy) { go(route, if (route == "home") store.name else title, root = true) },
-                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        CompositionLocalProvider(LocalContentColor provides if (active) colors.onPrimary else colors.onSurface) {
-                            Icon(icon, null); Spacer(Modifier.width(5.dp)); Text(title)
-                        }
+                    val tint = animateColorAsState(if(active) colors.primaryContainer else colors.surface, tween(170),label = "Tab")
+                    val content = if(active) colors.primary else colors.onSurfaceVariant
+                    Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).drawBehind { drawRect(tint.value) }
+                        .semantics { selected = active; role = Role.Tab }.clickable(enabled = !active && !busy) {
+                            go(route, if(route == "home") store.name else title,root = true)
+                        }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(icon,Modifier.size(20.dp),content)
+                        Spacer(Modifier.width(6.dp))
+                        Text(title,color = content,fontSize = 14.sp,fontWeight = if(active) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
