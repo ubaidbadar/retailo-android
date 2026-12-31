@@ -86,13 +86,14 @@ import com.google.android.libraries.identity.googleid.*
     Page {
         if (v.route == "setup") {
             Panel {
+                Photo(f,"logo")
                 f.input("name","Store name")
                 f.input("branchName","Branch name",initial = "Main branch")
                 f.input("city","City")
                 f.input("area","Area")
                 f.input("phone","Phone","phone")
             }
-            Action("Create store", !busy) { save("onboarding",f.payload("name","branchName","city","area","phone"),done = ::enter) }
+            Action("Create store", !busy) { save("onboarding",f.payload("name","branchName","city","area","phone").apply { if (f["logo"].isNotBlank()) put("logo",f["logo"]) },done = ::enter) }
         } else {
             Hint(me.o("user").s("email"))
             me.rows("restaurants").forEach { r ->

@@ -97,7 +97,7 @@ class Form {
     }
 }
 @Composable fun form(): Form = rememberSaveable(saver = androidx.compose.runtime.saveable.mapSaver(
-    save = { it.values.toMap() }, restore = { map -> Form().apply { map.forEach { (k,v) -> this[k] = v as String } } }
+    save = { it.values.filterValues { value -> !value.startsWith("data:image") } }, restore = { map -> Form().apply { map.forEach { (k,v) -> this[k] = v as String } } }
 )) { Form() }
 
 @Composable fun Choices(options: List<String>, selected: String, select: (String) -> Unit) {

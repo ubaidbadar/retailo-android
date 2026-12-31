@@ -23,6 +23,9 @@ import kotlinx.coroutines.*
         "stores","setup" -> Stores(v)
         "home" -> Home()
         "more" -> More()
+        "products","categories","product","productEdit" -> Products(v)
+        "count" -> Count(v)
+        "sale","buy" -> Checkout(v.route == "buy")
         else -> Unit
     }
 }
