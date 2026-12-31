@@ -77,6 +77,7 @@ open class Api(val vault: Vault) : CookieJar {
         }
         vault.write(BuildConfig.API, this.cookies.filter { it.persistent }.joinToString("\n"))
     }
+    @Synchronized open fun hasSession() = cookies.any { it.expiresAt > System.currentTimeMillis() }
     @Synchronized fun keepDeviceOnly() {
         cookies.removeAll { it.name != "pos_device_token" }
         saveFromResponse(origin,emptyList())

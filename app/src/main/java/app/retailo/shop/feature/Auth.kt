@@ -2,20 +2,13 @@ package app.retailo.shop
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
-import kotlinx.coroutines.*
-
 import androidx.credentials.*
 import com.google.android.libraries.identity.googleid.*
 
@@ -30,7 +23,10 @@ import com.google.android.libraries.identity.googleid.*
     }
     Page {
         Spacer(Modifier.height(12.dp))
-        Text("Retailo", color = colors.primary, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold)
+        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Image(androidx.compose.ui.res.painterResource(R.drawable.retailo),null,Modifier.size(48.dp))
+            Text("Retailo", fontSize = 36.sp, fontWeight = FontWeight.ExtraBold,letterSpacing = (-1).sp)
+        }
         if (v.arg.isNotBlank()) Hint("Enter the code sent to ${v.arg}")
         Panel {
             if (mode == "signup") f.input("name","Your name")

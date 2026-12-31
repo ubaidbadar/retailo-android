@@ -1,40 +1,34 @@
 package app.retailo.shop
 
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
-import kotlinx.coroutines.*
-
 import org.json.JSONArray
 import java.util.UUID
 
-private fun Line.json(buy: Boolean) = obj("itemId" to product, "sizeId" to size,
+private fun Line.json(buy: Boolean): Obj {
+    if (!buy && product.startsWith("quick-")) {
+        return obj("newItem" to obj("name" to title, "unit" to unit), "price" to price, "qty" to quantity)
+    }
+    return obj("itemId" to product, "sizeId" to size,
     "qty" to quantity, (if (buy) "cost" else "price") to price)
+}
+
+// Serialize only when Android saves the screen. Quantity edits stay in memory.
+private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>,String>(
+    save = { basket -> basket.flatMap { listOf(it.product,it.size,it.title,it.unit,it.price,it.quantity) } },
+    restore = { values -> values.chunked(6).map { Line(it[0],it[1],it[2],it[3],it[4],it[5]) } }
+)
 
 @Composable fun Shop.Checkout(buy: Boolean) {
     val f = form()
-    var basket by rememberSaveable { mutableStateOf("[]") }
-    val lines = remember(basket) {
-        obj("rows" to JSONArray(basket)).rows().map {
-            Line(it.s("itemId"),it.s("sizeId"),it.name,it.s("unit"),it.s("price"),it.s("qty"))
-        }
-    }
-    fun replace(next: List<Line>) {
-        basket = JSONArray().apply {
-            next.forEach { put(it.json(false).put("name",it.title).put("unit",it.unit)) }
-        }.toString()
-    }
+    var lines by rememberSaveable(stateSaver = basketSaver) { mutableStateOf(emptyList<Line>()) }
+    fun replace(next: List<Line>) { lines = next }
     var picking by rememberSaveable { mutableStateOf(true) }
     var method by rememberSaveable { mutableStateOf("cash") }
     var credit by rememberSaveable { mutableStateOf(false) }
@@ -43,19 +37,22 @@ private fun Line.json(buy: Boolean) = obj("itemId" to product, "sizeId" to size,
     val clientId = rememberSaveable { UUID.randomUUID().toString() }
     val fee = if (delivery || buy) f["fee"].toLongOrNull() ?: 0 else 0
     val taxRate = if (buy) 0.0 else settings.o("taxByPaymentMethod").optDouble(method,0.0)
-    val sum = Totals(lines,f["discount"].toLongOrNull() ?: 0,taxRate,fee)
+    val discount = f["discount"].toLongOrNull() ?: 0
+    val sum = remember(lines,discount,taxRate,fee) { Totals(lines,discount,taxRate,fee) }
     val editable = buy || can("orders:discount") && settings.o("orderActions").optBoolean("customPrices",true)
     val paid = if (buy || credit) f["paid"].toLongOrNull() ?: 0 else sum.total
     val path = if (buy) "purchases" else "orders"
     androidx.activity.compose.BackHandler(!busy && picking && lines.isNotEmpty()) { picking = false }
+    val menuState = remember { MenuSnapshot() }
     if (picking) {
-        Load("menu") { menu ->
+        val picker: @Composable (Obj) -> Unit = { menu ->
             ProductPicker(menu, buy, lines, sum.subtotal, { picking = false }) { line ->
                 val old = lines.find { it.size == line.size && it.product == line.product }
                 if (old == null) replace(lines + line)
                 else replace(lines.map { if (it == old) it.copy(quantity = (it.quantity.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).plus(java.math.BigDecimal.ONE).toPlainString()) else it })
             }
         }
+        Load("menu",menuState,picker)
         return
     }
     Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
@@ -141,14 +138,36 @@ private fun Line.json(buy: Boolean) = obj("itemId" to product, "sizeId" to size,
     }
 }
 
-@Composable private fun ProductPicker(menu: Obj, buy: Boolean, lines: List<Line>, amount: Long, review: () -> Unit, add: (Line) -> Unit) {
+@Composable private fun Shop.ProductPicker(menu: Obj, buy: Boolean, lines: List<Line>, amount: Long, review: () -> Unit, add: (Line) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("All") }
-    val categories = menu.rows("categories")
-    val products = menu.rows("items").filter { p -> (buy || !p.optBoolean("hidden")) && p.matchesProduct(search) &&
-        (category == "All" || categories.any { it.id == p.s("categoryId") && it.name == category }) }
+    val categories = remember(menu) { menu.rows("categories") }
+    val selectedId = remember(categories,category) { categories.find { it.name == category }?.id }
+    val quantities = remember(lines) { lines.associate { (it.product to it.size) to it.quantity } }
+    val products = remember(menu, buy, search, category) { menu.rows("items").filter { p -> (buy || !p.optBoolean("hidden")) && p.matchesProduct(search) &&
+        (category == "All" || p.s("categoryId") == selectedId) } }
     Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
-        Field("Search products or barcode",search) { search = it }
+        ProductSearch(search) { search = it }
+        if (!buy && (can("menu:quick_add") || can("menu:update"))) {
+            var quick by remember { mutableStateOf(false) }
+            if(search.isNotBlank() || products.isEmpty()) Link("+ Quick product") { quick = true }
+            if(quick) {
+                var name by remember { mutableStateOf(search) }
+                var rate by remember { mutableStateOf("") }
+                var unit by remember { mutableStateOf("pc") }
+                Sheet("Quick product", { quick = false }) {
+                    Field("Name",name) { name = it }
+                    Field("Price",rate,"number") { rate = it }
+                    Choices(units,unit) { unit = it }
+                    Hint("This product will be saved with the bill.")
+                    Action("Add to bill",name.isNotBlank() && (rate.toDoubleOrNull() ?: 0.0) > 0) {
+                        add(Line("quick-"+UUID.randomUUID(),"",name.trim(),unit,rate))
+                        quick = false
+                        search = ""
+                    }
+                }
+            }
+        }
         Choices(listOf("All") + categories.map { it.name },category) { category = it }
         LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (products.isEmpty()) item { Hint("No matching products. Add stock in Products.") }
@@ -157,7 +176,7 @@ private fun Line.json(buy: Boolean) = obj("itemId" to product, "sizeId" to size,
                     p.rows("sizes").forEach { size ->
                         val title = join(p.name,size.name)
                         val price = size.s(if(buy) "cost" else "price")
-                        val qty = lines.find { it.product == p.id && it.size == size.id }?.quantity
+                        val qty = quantities[p.id to size.id]
                         Entry(title,join(p.s("brand"),"${size.s("stock")} ${p.s("unit")}",qty?.let { "Basket × $it" }.orEmpty()),
                             if(price.isBlank()) "Add" else money(price.toDoubleOrNull() ?: 0),p.s("photo")) {
                             add(Line(p.id,size.id,title,p.s("unit"),price))

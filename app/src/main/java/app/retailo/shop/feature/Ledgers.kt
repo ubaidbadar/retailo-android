@@ -1,21 +1,16 @@
 package app.retailo.shop
 
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
 import kotlinx.coroutines.*
-
 import java.util.UUID
 import android.content.Intent
 import android.net.Uri
@@ -74,7 +69,7 @@ import android.net.Uri
                     }
                 }
             }
-            if(v.arg.isBlank()) fields(Obj()) else Load(root,fields)
+            if(v.arg.isBlank()) fields(Obj()) else Load(root,content = fields)
         }
         "customerPay","supplierPay" -> Payment("$root/khata",false)
         else -> Load(root) { person ->
@@ -122,12 +117,14 @@ import android.net.Uri
 }
 @Composable private fun Shop.Ledger(entries: List<Obj>, root: String?) {
     if (entries.isEmpty()) Hint("No entries yet.")
-    entries.forEach { e ->
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 540.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(entries,key = { it.id }) { e ->
         Entry(e.s("type").label(),join(e.s("createdAt").take(10),e.s("method"),e.s("note"),"Balance ${e.rs("balanceAfter")}"),e.rs("amount"))
         if (root != null && e.s("type") in listOf("payment","adjustment") && e.s("reversedAt").isBlank())
             Link("Reverse entry",true) {
                 ask("Reverse ${e.rs("amount")} on this account?") { save("$root/khata/${e.id}/reverse",Obj()) {} }
             }
+        }
     }
 }
 @Composable fun Shop.Payment(path: String, cash: Boolean) {

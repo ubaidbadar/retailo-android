@@ -117,6 +117,10 @@ class Shop @JvmOverloads constructor(app: Application, val api: Api = Api(Vault(
         }
     }
     fun restore() = runTask {
+        if (!withContext(Dispatchers.IO) { api.hasSession() }) {
+            go("login","Sign in",root = true)
+            return@runTask
+        }
         val result = api.call("me")
         if (result.s("mode") == "pos") {
             locked()

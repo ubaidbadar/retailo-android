@@ -9,20 +9,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
 import kotlinx.coroutines.*
-
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.alpha
-import org.json.JSONArray
+import androidx.compose.ui.graphics.graphicsLayer
 
+internal val LocalVisit = staticCompositionLocalOf<Visit?> { null }
 val colors @Composable get() = MaterialTheme.colorScheme
 val gap = 14.dp
 val gutter = 16.dp
@@ -132,29 +129,37 @@ class Form {
     }
 }
 @Composable fun Skeleton() {
-    val opacity by rememberInfiniteTransition(label = "Loading").animateFloat(.35f,.85f,
+    val opacity = rememberInfiniteTransition(label = "Loading").animateFloat(.35f,.85f,
         infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "Pulse")
-    Column(Modifier.padding(gutter).alpha(opacity), verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column(Modifier.padding(gutter).graphicsLayer { alpha = opacity.value }, verticalArrangement = Arrangement.spacedBy(gap)) {
         repeat(5) { Spacer(Modifier.fillMaxWidth().height(if (it == 0) 124.dp else 68.dp).background(colors.surfaceVariant, rounded)) }
     }
 }
-@Composable fun Shop.Load(path: String, content: @Composable (Obj) -> Unit) {
-    var data by remember(path) { mutableStateOf<Obj?>(null) }
-    var cached by remember(path) { mutableStateOf(false) }
+class MenuSnapshot(var menu: Obj? = null, var offline: Boolean = false)
+
+@Composable fun Shop.Load(path: String, snapshot: MenuSnapshot? = null, content: @Composable (Obj) -> Unit) {
+    var data by remember(path) { mutableStateOf(snapshot?.menu) }
+    var cached by remember(path) { mutableStateOf(snapshot?.offline ?: false) }
     var problem by remember(path) { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(path, refresh, attempt) {
+    val foreground = page
+    val active = LocalVisit.current == foreground
+    LaunchedEffect(path, refresh, attempt, active) {
+        if (!active || snapshot?.menu != null) return@LaunchedEffect
         problem = ""
         val cacheKey = if(path == "menu" && page.route == "sale") "menu/$scopeKey/${can("menu:cost")}" else null
         try {
             val answer = api.call(path)
             cached = false
-            data = answer
             if(cacheKey != null) withContext(Dispatchers.IO) { api.vault.write(cacheKey, answer.toString()) }
+            snapshot?.menu = answer
+            data = answer
         } catch (e: Exception) {
             if (cacheKey != null && e is java.io.IOException) {
                 data = withContext(Dispatchers.IO) { api.vault.read(cacheKey)?.let { Obj(it) } }
                 cached = data != null
+                snapshot?.menu = data
+                snapshot?.offline = cached
             }
             if (!cached) problem = fail(e)
         }

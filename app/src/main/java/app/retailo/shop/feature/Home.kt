@@ -1,21 +1,11 @@
 package app.retailo.shop
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
-import kotlinx.coroutines.*
-
 import java.time.LocalDate
 
 @Composable fun Range(content: @Composable (String) -> Unit) {
@@ -32,6 +22,7 @@ import java.time.LocalDate
 }
 @Composable fun Shop.Home() {
     Page {
+        if (terminal) Link("Lock counter") { lockCounter() }
         Entry(branch.name.ifBlank { "Choose a branch" }, me.o("user").name, photo = store.s("logo")) { if (terminal) lockCounter() else go("stores","Your stores") }
         if (can("orders:create")) Action("+   New bill",branch.id.isNotBlank()) { go("sale","New bill") }
         if(can("orders:create")) Pending(link = true)
@@ -56,6 +47,7 @@ import java.time.LocalDate
                 data.rows("top").take(5).forEach { Entry(it.name,join(it.s("sizeName"),it.s("qty"),it.s("unit")),it.rs("sales")) }
             }
         }
+        if(can("purchases:manage") && !can("orders:create")) Action("+   New purchase") { go("buy","New purchase") }
         if (can("menu:view")) Entry("Products","Prices and stock") { go("products","Products") }
         if (can("customers:view")) Entry("Customers","Contacts and payments") { go("customers","Customers") }
     }

@@ -1,21 +1,16 @@
 package app.retailo.shop
 
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
 import kotlinx.coroutines.*
-
 import org.json.JSONArray
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,25 +45,26 @@ import java.io.ByteArrayOutputStream
 }
 
 val units = listOf("pc","set","pair","box","packet","dozen","bucket","gallon","litre","kg","bag","ft","m","length","roll")
-fun Obj.matchesProduct(term: String) = join(name,s("brand"),s("description")).contains(term,true) ||
+fun Obj.matchesProduct(term: String) = term.isBlank() || join(name,s("brand"),s("description")).contains(term,true) ||
     rows("sizes").any { join(it.name,it.s("barcode"),it.s("code"),it.s("colour")).contains(term,true) }
 
 @Composable fun Shop.Products(v: Visit) = Load("menu") { menu ->
-    val products = menu.rows("items")
-    val categories = menu.rows("categories")
+    val products = remember(menu) { menu.rows("items") }
+    val categories = remember(menu) { menu.rows("categories") }
     val product = products.find { it.id == v.arg } ?: Obj()
     when (v.route) {
         "products" -> {
             var search by rememberSaveable { mutableStateOf("") }
             var filter by rememberSaveable { mutableStateOf(if (v.arg == "low") "Low stock" else "All") }
-            val shown = products.filter { p -> p.matchesProduct(search) && when(filter) {
+            val categoryId = remember(categories,filter) { categories.find { it.name == filter }?.id }
+            val shown = remember(menu,search,filter) { products.filter { p -> p.matchesProduct(search) && when(filter) {
                 "Low stock" -> p.rows("sizes").any { it.optDouble("stock",0.0) <= it.optDouble("minStock",0.0) }
                 "Hidden" -> p.optBoolean("hidden")
                 "All" -> true
-                else -> categories.any { it.id == p.s("categoryId") && it.name == filter }
-            } }
+                else -> p.s("categoryId") == categoryId
+            } } }
             LazyColumn(contentPadding = PaddingValues(gutter),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item { Field("Name, colour or barcode",search) { search = it } }
+                item { ProductSearch(search) { search = it } }
                 item { Choices(listOf("All","Low stock","Hidden") + categories.map { it.name },filter) { filter = it } }
                 if (can("menu:update")) item {
                     Row { Link("+ Product") { go("productEdit","New product") }; Link("Import") { go("importProducts","Import products") }; Link("Categories") { go("categories","Categories") } }
@@ -104,7 +100,7 @@ fun Obj.matchesProduct(term: String) = join(name,s("brand"),s("description")).co
             }
             Heading("Stock history")
             Load("menu/items/${product.id}/history") { history ->
-                history.rows().forEach { Entry(it.s("type").label(),join(it.s("dayKey"),it.s("sizeName"),it.s("note")),it.s("qty")) }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 510.dp)) { items(history.rows(),key = { it.id }) { Entry(it.s("type").label(),join(it.s("dayKey"),it.s("sizeName"),it.s("note")),it.s("qty")) } }
             }
         }
     }
