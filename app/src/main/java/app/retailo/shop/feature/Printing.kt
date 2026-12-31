@@ -22,7 +22,8 @@ fun Context.printReceipt(rows: List<String>) {
         override fun onWrite(ranges: Array<out PageRange>, destination: ParcelFileDescriptor,
                              cancel: CancellationSignal, callback: WriteResultCallback) {
             try {
-                PrintedPdfDocument(this@printReceipt,attributes).use { document ->
+                val document = PrintedPdfDocument(this@printReceipt,attributes)
+                try {
                     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f }
                     val rect = document.pageContentRect
                     val text = rows.joinToString("\n")
@@ -44,7 +45,7 @@ fun Context.printReceipt(rows: List<String>) {
                     }
                     FileOutputStream(destination.fileDescriptor).use { document.writeTo(it) }
                     callback.onWriteFinished(ranges)
-                }
+                } finally { document.close() }
             } catch (_: Exception) { callback.onWriteFailed("Could not print this receipt.") }
         }
     },null)
