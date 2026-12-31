@@ -1,6 +1,7 @@
 package app.retailo.shop.data
 
 import android.content.Context
+import androidx.core.content.edit
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties.*
 import android.util.Base64
@@ -51,13 +52,13 @@ class Vault(context: Context) {
     }
     fun write(name: String, data: String?) {
         if (data == null) {
-            prefs.edit().remove(name).apply()
+            prefs.edit { remove(name) }
             return
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         cipher.updateAAD(name.toByteArray())
-        prefs.edit().putString(name, Base64.encodeToString(cipher.iv + cipher.doFinal(data.toByteArray()), Base64.NO_WRAP)).apply()
+        prefs.edit { putString(name, Base64.encodeToString(cipher.iv + cipher.doFinal(data.toByteArray()), Base64.NO_WRAP)) }
     }
 }
 

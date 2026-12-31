@@ -50,14 +50,14 @@ import android.net.Uri
             val fields: @Composable (Obj) -> Unit = { person ->
                 Page {
                     Panel {
-                        f.input("name","Name",initial = person.name)
-                        f.input("phone","Mobile","phone",person.s("phone"))
+                        f.Input("name","Name",initial = person.name)
+                        f.Input("phone","Mobile","phone",person.s("phone"))
                         if (!supplier) {
-                            f.input("altPhone","Other number","phone",person.s("altPhone"))
-                            f.input("area","Area",initial = person.s("area"))
+                            f.Input("altPhone","Other number","phone",person.s("altPhone"))
+                            f.Input("area","Area",initial = person.s("area"))
                         }
-                        f.input("notes","Notes",initial = person.s("notes"))
-                        if (v.arg.isBlank()) f.input("opening","Opening balance","number")
+                        f.Input("notes","Notes",initial = person.s("notes"))
+                        if (v.arg.isBlank()) f.Input("opening","Opening balance","number")
                     }
                     Action("Save", !busy && f["name"].isNotBlank()) {
                         val data = f.payload("name","phone","notes")
@@ -136,9 +136,9 @@ import android.net.Uri
         Panel {
             Choices(if(cash) listOf("expense","in","out") else listOf("payment","adjustment"),type) { type = it }
             if(type == "adjustment") Hint("Positive increases the balance. Negative reduces it.")
-            f.input("amount","Amount in rupees","number")
+            f.Input("amount","Amount in rupees","number")
             Choices(methods,method) { method = it }
-            f.input("note","Note")
+            f.Input("note","Note")
         }
         val amount = f["amount"].toLongOrNull() ?: 0L
         Action("Save $type", !busy && (amount > 0 || type == "adjustment" && amount < 0) && (!cash || f["note"].isNotBlank())) {

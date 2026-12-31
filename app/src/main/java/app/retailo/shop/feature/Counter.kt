@@ -11,8 +11,8 @@ import kotlinx.coroutines.*
         var lock by rememberSaveable { mutableStateOf(true) }
         Page {
             Hint("This phone will sign out and become a shared counter. Set a PIN in My account before continuing.")
-            f.input("name","Counter name")
-            f.input("idleLockSeconds","Lock after seconds","number","90")
+            f.Input("name","Counter name")
+            f.Input("idleLockSeconds","Lock after seconds","number","90")
             Choices(listOf("Lock after sale","Stay open"),if(lock) "Lock after sale" else "Stay open") { lock = it == "Lock after sale" }
             Action("Register this phone",work.optBoolean("hasPin") && f["name"].isNotBlank()) {
                 ask("Switch this phone to a shared counter?") {
@@ -39,7 +39,7 @@ import kotlinx.coroutines.*
                     }
                 }
             }
-            Field("PIN",pin,"password") { pin = it }
+            Field("PIN",pin,kind = "password") { pin = it }
             Action("Unlock",person.isNotBlank() && !busy) {
                 val code = pin
                 pin = ""

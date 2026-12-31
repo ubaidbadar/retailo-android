@@ -7,6 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
@@ -73,8 +76,12 @@ class MainActivity : ComponentActivity() {
         }) { inset ->
             Column(Modifier.padding(inset).fillMaxSize()) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
-                if (error.isNotBlank()) Surface(color = colors.errorContainer, modifier = Modifier.fillMaxWidth().clickable { error = "" }) {
-                    Text(error, Modifier.padding(gutter))
+                if (error.isNotBlank()) Surface(color = colors.errorContainer, modifier = Modifier.fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }) {
+                    Row(Modifier.padding(start = gutter), verticalAlignment = Alignment.CenterVertically) {
+                        Text(error, Modifier.weight(1f).padding(vertical = 10.dp))
+                        IconButton({ error = "" }) { Icon(Icons.Default.Close, "Dismiss message") }
+                    }
                 }
                 key(scopeKey) {
                     AnimatedContent(current, transitionSpec = {
@@ -123,9 +130,9 @@ class MainActivity : ComponentActivity() {
                 Triple("more","More",Icons.Default.MoreVert)).forEach { (route,title,icon) ->
                 if (route != "orders" || can("orders:view")) {
                     val active = page.route == route
-                    val tint by animateColorAsState(if (active) colors.primary else colors.surface, label = "Tab")
-                    Row(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(tint)
-                        .clickable(enabled = !active && !busy) { go(route, if (route == "home") store.name else title, root = true) },
+                    val tint = animateColorAsState(if (active) colors.primary else colors.surface, label = "Tab")
+                    Row(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).drawBehind { drawRect(tint.value) }
+                        .semantics { selected = active; role = Role.Tab }.clickable(enabled = !active && !busy) { go(route, if (route == "home") store.name else title, root = true) },
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         CompositionLocalProvider(LocalContentColor provides if (active) colors.onPrimary else colors.onSurface) {
                             Icon(icon, null); Spacer(Modifier.width(5.dp)); Text(title)

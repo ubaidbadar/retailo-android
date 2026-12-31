@@ -36,7 +36,7 @@ import org.json.JSONArray
 
 @Composable private fun Shop.History(base: String, field: String) {
     val buy = field == "purchases"
-    var cursors by rememberSaveable(base) { mutableStateOf(arrayListOf("")) }
+    var cursors by rememberSaveable(base) { mutableStateOf<List<String>>(arrayListOf("")) }
     val cursor = cursors.last()
     Load(base + if(cursor.isBlank()) "" else "&${if(buy) "before" else "cursor"}=${cursor.url()}") { result ->
         val rows = result.rows(field)
@@ -123,13 +123,13 @@ import org.json.JSONArray
             val available = line.optDouble("qty") - line.optDouble("returnedQty",0.0)
             if (available > 0.0001) Panel {
                 Heading(join(line.name,line.s("sizeName")))
-                f.input(index.toString(),"Return quantity (max $available)","number")
+                f.Input(index.toString(),"Return quantity (max $available)","number")
             }
         }
         Heading("Refund to")
         Choices(if(bill.s("customerId").isBlank()) methods else methods + "khata",method) { method = it }
         Choices(listOf("Restock","Damaged"),if(restock) "Restock" else "Damaged") { restock = it == "Restock" }
-        f.input("note","Note")
+        f.Input("note","Note")
         Action("Review return") {
             val items = JSONArray()
             bill.rows("items").indices.forEach { i ->

@@ -15,6 +15,9 @@ import app.retailo.shop.data.*
 import kotlinx.coroutines.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
@@ -51,7 +54,7 @@ fun join(vararg words: String) = words.filter { it.isNotBlank() }.joinToString("
     TextButton(onClick = click) { Text(text, color = if (danger) colors.error else colors.primary) }
 }
 @Composable fun Entry(title: String, note: String = "", value: String = "", photo: String = "", click: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().clip(rounded).background(colors.surface)
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(rounded).background(colors.surface)
         .then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
         .padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (photo.isNotBlank()) coil.compose.AsyncImage(if (photo.startsWith("/")) BuildConfig.API + photo else photo,
@@ -67,7 +70,7 @@ fun join(vararg words: String) = words.filter { it.isNotBlank() }.joinToString("
 @Composable fun PairRow(title: String, value: String) {
     Row(Modifier.fillMaxWidth()) { Text(title, Modifier.weight(1f)); Text(value, fontWeight = FontWeight.SemiBold) }
 }
-@Composable fun Field(label: String, value: String, kind: String = "", modifier: Modifier = Modifier, change: (String) -> Unit) {
+@Composable fun Field(label: String, value: String, modifier: Modifier = Modifier, kind: String = "", change: (String) -> Unit) {
     val type = when(kind) {
         "number" -> KeyboardType.Decimal
         "email" -> KeyboardType.Email
@@ -76,8 +79,15 @@ fun join(vararg words: String) = words.filter { it.isNotBlank() }.joinToString("
         else -> KeyboardType.Text
     }
     var show by remember { mutableStateOf(false) }
+    val hint = when {
+        kind == "email" -> ContentType.EmailAddress
+        kind == "phone" -> ContentType.PhoneNumber
+        kind == "password" && label.startsWith("New") -> ContentType.NewPassword
+        kind == "password" && label.contains("password",true) -> ContentType.Password
+        else -> null
+    }
     OutlinedTextField(value, { if (kind != "number" || it.matches(Regex("-?[0-9]{0,10}([.][0-9]{0,3})?"))) change(it) },
-        modifier.fillMaxWidth(), label = { Text(label) }, shape = RoundedCornerShape(15.dp),
+        modifier.fillMaxWidth().semantics { if (hint != null) contentType = hint }, label = { Text(label) }, shape = RoundedCornerShape(15.dp),
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = type),
         visualTransformation = if (kind == "password" && !show) PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = if (kind == "password") {{ Link(if (show) "Hide" else "Show") { show = !show } }} else null)
@@ -88,9 +98,9 @@ class Form {
     operator fun get(key: String) = values[key].orEmpty()
     operator fun set(key: String, value: String) { values[key] = value }
     fun payload(vararg keys: String) = Obj().apply { keys.forEach { put(it, this@Form[it].trim()) } }
-    @Composable fun input(key: String, label: String, kind: String = "", initial: String = "") {
+    @Composable fun Input(key: String, label: String, kind: String = "", initial: String = "") {
         if (key !in values) this[key] = initial
-        Field(label, this[key], kind) { this[key] = it }
+        Field(label, this[key], kind = kind) { this[key] = it }
     }
 }
 @Composable fun form(): Form = rememberSaveable(saver = androidx.compose.runtime.saveable.mapSaver(
@@ -142,8 +152,7 @@ class MenuSnapshot(var menu: Obj? = null, var offline: Boolean = false)
     var cached by remember(path) { mutableStateOf(snapshot?.offline ?: false) }
     var problem by remember(path) { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
-    val foreground = page
-    val active = LocalVisit.current == foreground
+    val active = LocalVisit.current == page
     LaunchedEffect(path, refresh, attempt, active) {
         if (!active || snapshot?.menu != null) return@LaunchedEffect
         problem = ""

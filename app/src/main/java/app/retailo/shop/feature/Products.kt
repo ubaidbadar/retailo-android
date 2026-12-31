@@ -79,7 +79,7 @@ fun Obj.matchesProduct(term: String) = term.isBlank() || join(name,s("brand"),s(
         }
         "categories" -> Page {
             val f = form()
-            f.input("name","Category")
+            f.Input("name","Category")
             Action(if (f["id"].isBlank()) "Add category" else "Save category") {
                 val id = f["id"]
                 save("menu/categories" + if(id.isBlank()) "" else "/$id",f.payload("name"),if(id.isBlank()) "POST" else "PATCH") { f.values.clear() }
@@ -116,9 +116,9 @@ fun Obj.matchesProduct(term: String) = term.isBlank() || join(name,s("brand"),s(
     Page {
         Panel {
             Photo(f,"photo",product.s("photo"))
-            f.input("name","Product name",initial = product.name)
-            f.input("brand","Brand",initial = product.s("brand"))
-            f.input("description","Description",initial = product.s("description"))
+            f.Input("name","Product name",initial = product.name)
+            f.Input("brand","Brand",initial = product.s("brand"))
+            f.Input("description","Description",initial = product.s("description"))
             if (categories.isEmpty()) Link("Add a category first") { go("categories","Categories") }
             else Picker("Category",categories,category) { category = it }
             Heading("Sold by")
@@ -129,10 +129,10 @@ fun Obj.matchesProduct(term: String) = term.isBlank() || join(name,s("brand"),s(
             val size = sizes.getOrNull(index) ?: Obj()
             Panel {
                 Heading("Variant ${index + 1}")
-                for (key in listOf("name","code","colour","pack","barcode")) f.input("$index$key",if (key == "name") "Size or variant" else key.label(),initial = size.s(key))
+                for (key in listOf("name","code","colour","pack","barcode")) f.Input("$index$key",if (key == "name") "Size or variant" else key.label(),initial = size.s(key))
                 for (key in listOf("price","cost","stock","minStock")) {
                     if (key == "cost" && !can("menu:cost") || key == "stock" && size.id.isNotBlank()) continue
-                    f.input("$index$key",when(key) { "minStock" -> "Low stock level"; "stock" -> "Opening stock"; else -> key.label() },"number",size.s(key))
+                    f.Input("$index$key",when(key) { "minStock" -> "Low stock level"; "stock" -> "Opening stock"; else -> key.label() },"number",size.s(key))
                 }
             }
         }
@@ -160,8 +160,8 @@ fun Obj.matchesProduct(term: String) = term.isBlank() || join(name,s("brand"),s(
 @Composable fun Shop.Count(v: Visit) {
     val f = form()
     Page {
-        f.input("counted","Quantity on shelf","number")
-        f.input("note","Note")
+        f.Input("counted","Quantity on shelf","number")
+        f.Input("note","Note")
         Action("Save count", f["counted"].toDoubleOrNull()?.let { it >= 0 } == true) {
             val row = obj("itemId" to v.arg.substringBefore("/"),"sizeId" to v.arg.substringAfter("/"),"counted" to f["counted"].toDouble())
             save("menu/stock/count",obj("counts" to JSONArray().put(row),"note" to f["note"]))

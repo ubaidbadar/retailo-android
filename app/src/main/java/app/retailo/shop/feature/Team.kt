@@ -86,9 +86,9 @@ private val catalog = listOf(
         "role" -> Load("roles") { list ->
             val role = list.rows().find { it.id == v.arg } ?: Obj()
             val f = form()
-            var selected by rememberSaveable { mutableStateOf(role.strings("permissions")) }
+            var selected by rememberSaveable { mutableStateOf<List<String>>(role.strings("permissions")) }
             Page {
-                f.input("name","Role name",initial = role.name)
+                f.Input("name","Role name",initial = role.name)
                 catalog.forEach { (permission,label) ->
                     Toggle(label,permission in selected) { selected = selected.toggle(permission) }
                 }
@@ -120,7 +120,7 @@ private fun Obj.strings(key: String): ArrayList<String> {
     val array = optJSONArray(key) ?: return arrayListOf()
     return ArrayList((0 until array.length()).map { array.optString(it) })
 }
-private fun ArrayList<String>.toggle(id: String) = ArrayList(this).apply { if(!remove(id)) add(id) }
+private fun List<String>.toggle(id: String) = ArrayList(this).apply { if(!remove(id)) add(id) }
 @Composable private fun Toggle(label: String, checked: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { toggle() },verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked,{ toggle() }); Text(label)
@@ -129,11 +129,11 @@ private fun ArrayList<String>.toggle(id: String) = ArrayList(this).apply { if(!r
 @Composable private fun Shop.Access(v: Visit, member: Obj) = Load("roles") { roles ->
     val f = form()
     val context = LocalContext.current
-    var selected by rememberSaveable { mutableStateOf(member.strings("roleIds")) }
+    var selected by rememberSaveable { mutableStateOf<List<String>>(member.strings("roleIds")) }
     var all by rememberSaveable { mutableStateOf(member.s("branchScope") == "all") }
-    var branches by rememberSaveable { mutableStateOf(member.strings("branchIds")) }
+    var branches by rememberSaveable { mutableStateOf<List<String>>(member.strings("branchIds")) }
     Page {
-        if (v.route == "invite") f.input("email","Email","email")
+        if (v.route == "invite") f.Input("email","Email","email")
         Heading("Roles")
         roles.rows().forEach { role -> Toggle(role.name,role.id in selected) { selected = selected.toggle(role.id) } }
         Heading("Branches")

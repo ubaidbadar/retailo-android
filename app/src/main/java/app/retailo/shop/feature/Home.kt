@@ -1,6 +1,8 @@
 package app.retailo.shop
 
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.font.FontWeight
@@ -32,19 +34,26 @@ import java.time.LocalDate
                 Panel(true) {
                     Hint("Sales   /   ${stats.optInt("orderCount")} bills")
                     Text(stats.rs("sales"),fontSize = 32.sp,fontWeight = FontWeight.Bold)
-                    PairRow("Cash",stats.rs("cash"))
-                    PairRow("Digital",stats.rs("digital"))
-                    PairRow("On khata",stats.rs("onKhata"))
+                    HorizontalDivider(color = colors.onPrimary.copy(alpha = .22f))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Cash" to "cash", "Digital" to "digital", "On khata" to "onKhata").forEach { (label,key) ->
+                            Column(Modifier.weight(1f)) {
+                                Hint(label)
+                                Text(stats.rs(key),fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
-                if (stats.has("profit")) Panel {
+                if (stats.optJSONObject("profit") != null) Panel {
                     PairRow("Gross profit",stats.o("profit").rs("gross"))
                     PairRow("Expenses",stats.o("profit").rs("expenses"))
                     PairRow("Net profit",stats.o("profit").rs("net"))
                 }
                 if (can("customers:view")) Entry("Customer khata","${stats.optInt("khataCustomers")} customers",stats.rs("khataTotal")) { go("khata","Khata") }
                 if (can("menu:view")) Entry("Low stock","Review products",stats.s("lowStock")) { go("products","Products","low") }
-                if (data.rows("top").isNotEmpty()) Heading("Top products")
-                data.rows("top").take(5).forEach { Entry(it.name,join(it.s("sizeName"),it.s("qty"),it.s("unit")),it.rs("sales")) }
+                val best = data.rows("top").take(5)
+                if (best.isNotEmpty()) Heading("Top products")
+                best.forEach { Entry(it.name,join(it.s("sizeName"),it.s("qty"),it.s("unit")),it.rs("sales")) }
             }
         }
         if(can("purchases:manage") && !can("orders:create")) Action("+   New purchase") { go("buy","New purchase") }
@@ -55,14 +64,30 @@ import java.time.LocalDate
 @Composable fun Shop.More() {
     Page {
         Entry(store.name,branch.name,photo = store.s("logo")) { if (terminal) lockCounter() else go("stores","Your stores") }
-        listOf(
+        val groups = listOf(
+            "Store" to listOf(
             Triple("products","Products","menu:view"),Triple("customers","Customers","customers:view"),
             Triple("khata","Khata","customers:view"),Triple("suppliers","Suppliers","purchases:view"),
-            Triple("purchases","Purchases","purchases:view"),Triple("cash","Cash book","cash:view"),
+            Triple("purchases","Purchases","purchases:view"),Triple("cash","Cash book","cash:view")),
+            "Team and settings" to listOf(
             Triple("inbox","WhatsApp","orders:view"),Triple("members","Staff","staff:view"),
             Triple("roles","Roles","roles:manage"),Triple("audit","Activity","audit:view"),
             Triple("devices","Devices","devices:manage"),Triple("settings","Store settings","settings:manage")
-        ).forEach { (route,title,permission) -> if (can(permission)) Entry(title) { go(route,title) } }
+        ))
+        groups.forEach { (label, links) ->
+            val allowed = links.filter { can(it.third) }
+            if (allowed.isNotEmpty()) {
+                Heading(label)
+                Surface(shape = rounded,color = colors.surface) {
+                    Column {
+                        allowed.forEachIndexed { index,(route,title,_) ->
+                            if(index != 0) HorizontalDivider(Modifier.padding(horizontal = gutter),color = colors.outlineVariant.copy(alpha = .45f))
+                            Entry(title) { go(route,title) }
+                        }
+                    }
+                }
+            }
+        }
         if(terminal) {
             Action("Lock counter") { lockCounter() }
             return@Page

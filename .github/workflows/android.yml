@@ -19,6 +19,19 @@ jobs:
         with:
           cache-read-only: false
       - run: bash gradlew --console=plain --warning-mode=all testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - name: Check executed test cases
+        if: always()
+        shell: python
+        run: |
+          from pathlib import Path
+          from xml.etree import ElementTree
+          cases = set()
+          for file in Path("app/build").rglob("TEST-*.xml"):
+              for case in ElementTree.parse(file).iter("testcase"):
+                  if case.find("skipped") is None:
+                      cases.add(case.get("classname", "") + "." + case.get("name", ""))
+          print("\n".join(sorted(cases)))
+          assert len(cases) >= 4, "Expected the full test suite to execute"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: retailo-debug

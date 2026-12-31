@@ -62,10 +62,10 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                 Panel {
                     PairRow(line.title,money(line.amount))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp),verticalAlignment = Alignment.CenterVertically) {
-                        Field("Qty (${line.unit})",line.quantity,"number",Modifier.weight(1f)) { q ->
+                        Field("Qty (${line.unit})",line.quantity,Modifier.weight(1f),"number") { q ->
                             replace(lines.toMutableList().apply { set(index,line.copy(quantity = q)) })
                         }
-                        if (editable) Field(if(buy) "Cost" else "Price",line.price,"number",Modifier.weight(1f)) { price ->
+                        if (editable) Field(if(buy) "Cost" else "Price",line.price,Modifier.weight(1f),"number") { price ->
                             replace(lines.toMutableList().apply { set(index,line.copy(price = price)) })
                         } else Text(money(line.price.toDoubleOrNull() ?: 0))
                         Link("Remove",true) { replace(lines - line) }
@@ -83,20 +83,20 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
             }
             item {
                 Panel {
-                    if (buy) f.input("billNo","Supplier bill number")
+                    if (buy) f.Input("billNo","Supplier bill number")
                     else Choices(listOf("Counter","Delivery"),if (delivery) "Delivery" else "Counter") { delivery = it == "Delivery" }
                     if (delivery) {
-                        f.input("address","Delivery address")
-                        f.input("area","Area")
-                        f.input("rider","Rider")
+                        f.Input("address","Delivery address")
+                        f.Input("area","Area")
+                        f.Input("rider","Rider")
                     }
-                    if (buy || can("orders:discount")) f.input("discount","Discount (Rs)","number")
-                    if (buy || delivery) f.input("fee",if(buy) "Additional cost" else "Delivery fee","number")
+                    if (buy || can("orders:discount")) f.Input("discount","Discount (Rs)","number")
+                    if (buy || delivery) f.Input("fee",if(buy) "Additional cost" else "Delivery fee","number")
                     Heading("Payment")
                     Choices(methods,method) { method = it }
                     if (!buy) Choices(listOf("Paid","Khata"),if(credit) "Khata" else "Paid") { credit = it == "Khata" }
-                    if (credit || buy && can("purchases:pay")) f.input("paid","Paid now","number")
-                    if (buy) f.input("note","Note")
+                    if (credit || buy && can("purchases:pay")) f.Input("paid","Paid now","number")
+                    if (buy) f.Input("note","Note")
                     PairRow("Subtotal",money(sum.subtotal))
                     if (!buy) PairRow("Tax ($taxRate%)",money(sum.tax))
                     PairRow("Total",money(sum.total))
@@ -157,7 +157,7 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                 var unit by remember { mutableStateOf("pc") }
                 Sheet("Quick product", { quick = false }) {
                     Field("Name",name) { name = it }
-                    Field("Price",rate,"number") { rate = it }
+                    Field("Price",rate,kind = "number") { rate = it }
                     Choices(units,unit) { unit = it }
                     Hint("This product will be saved with the bill.")
                     Action("Add to bill",name.isNotBlank() && (rate.toDoubleOrNull() ?: 0.0) > 0) {

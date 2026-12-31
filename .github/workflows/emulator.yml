@@ -1,7 +1,7 @@
 name: Android UI
 on: [workflow_dispatch, push]
 concurrency:
-  group: counter-${{ github.workflow }}-${{ github.ref }}
+  group: ui-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.5.0
         with:
-          cache-read-only: false
+          cache-read-only: true
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -29,6 +29,19 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash gradlew connectedDebugAndroidTest --console=plain
+      - name: Check executed test cases
+        if: always()
+        shell: python
+        run: |
+          from pathlib import Path
+          from xml.etree import ElementTree
+          cases = set()
+          for file in Path("app/build").rglob("TEST-*.xml"):
+              for case in ElementTree.parse(file).iter("testcase"):
+                  if case.find("skipped") is None:
+                      cases.add(case.get("classname", "") + "." + case.get("name", ""))
+          print("\n".join(sorted(cases)))
+          assert len(cases) >= 7, "Expected the full test suite to execute"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:

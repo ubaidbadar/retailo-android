@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
 import androidx.credentials.*
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.*
 
 @Composable fun Shop.Auth(v: Visit) {
@@ -29,13 +30,18 @@ import com.google.android.libraries.identity.googleid.*
         }
         if (v.arg.isNotBlank()) Hint("Enter the code sent to ${v.arg}")
         Panel {
-            if (mode == "signup") f.input("name","Your name")
-            if (v.arg.isEmpty()) f.input("email","Email address","email")
-            else f.input("otp","Email code")
-            if (mode !in listOf("forgot","verify")) Field(if (mode == "reset") "New password" else "Password", password,"password") { password = it }
+            if (mode == "signup") f.Input("name","Your name")
+            if (v.arg.isEmpty()) f.Input("email","Email address","email")
+            else f.Input("otp","Email code")
+            if (mode !in listOf("forgot","verify")) Field(if (mode == "reset") "New password" else "Password", password,kind = "password") { password = it }
             Action(v.title, !busy) {
                 runTask {
                     val email = v.arg.ifBlank { f["email"].trim() }
+                    require(android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) { "Enter a valid email address." }
+                    if (mode == "signup") require(f["name"].isNotBlank()) { "Enter your name." }
+                    if (mode in listOf("signup","reset")) require(password.length >= 8) { "Use at least 8 characters." }
+                    if (mode == "login") require(password.isNotBlank()) { "Enter your password." }
+                    if (mode in listOf("reset","verify")) require(f["otp"].isNotBlank()) { "Enter your email code." }
                     val body = obj("email" to email, "password" to password)
                     when (mode) {
                         "login" -> try {
@@ -68,6 +74,10 @@ import com.google.android.libraries.identity.googleid.*
                     val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
                     val result = try { CredentialManager.create(context).getCredential(context,request) }
                     catch (_: androidx.credentials.exceptions.GetCredentialCancellationException) { return@runTask }
+                    catch (_: NoCredentialException) {
+                        error = "No Google account is available. Add an account or sign in with email."
+                        return@runTask
+                    }
                     val token = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
                     enter(api.call("auth/sign-in/social", obj("provider" to "google","idToken" to obj("token" to token))))
                 }
@@ -83,11 +93,11 @@ import com.google.android.libraries.identity.googleid.*
         if (v.route == "setup") {
             Panel {
                 Photo(f,"logo")
-                f.input("name","Store name")
-                f.input("branchName","Branch name",initial = "Main branch")
-                f.input("city","City")
-                f.input("area","Area")
-                f.input("phone","Phone","phone")
+                f.Input("name","Store name")
+                f.Input("branchName","Branch name",initial = "Main branch")
+                f.Input("city","City")
+                f.Input("area","Area")
+                f.Input("phone","Phone","phone")
             }
             Action("Create store", !busy) { save("onboarding",f.payload("name","branchName","city","area","phone").apply { if (f["logo"].isNotBlank()) put("logo",f["logo"]) },done = ::enter) }
         } else {

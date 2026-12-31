@@ -13,7 +13,7 @@ import app.retailo.shop.data.*
     Page {
         Panel {
             Photo(f,"logo",store.s("logo"))
-            f.input("restaurantName","Store name",initial = store.name)
+            f.Input("restaurantName","Store name",initial = store.name)
             if(branch.id.isNotBlank()) Entry("Branch details",branch.name) { go("branch","Branch details") }
         }
         Panel {
@@ -25,15 +25,15 @@ import app.retailo.shop.data.*
         }
         Panel {
             Heading("Tax by payment method")
-            methods.forEach { f.input(it,it.label()+" (%)","number",data.o("taxByPaymentMethod").s(it).ifBlank { "0" }) }
+            methods.forEach { f.Input(it,it.label()+" (%)","number",data.o("taxByPaymentMethod").s(it).ifBlank { "0" }) }
         }
         Panel {
             Heading("Receipt")
-            listOf("ntn","strn","footer").forEach { f.input(it,if(it == "footer") "Closing line" else it.uppercase(), initial = data.o("receipt").s(it)) }
+            listOf("ntn","strn","footer").forEach { f.Input(it,if(it == "footer") "Closing line" else it.uppercase(), initial = data.o("receipt").s(it)) }
         }
         Panel {
             Heading("WhatsApp messages")
-            listOf("khata","winback").forEach { f.input(it,it.label(),initial = data.o("whatsappTemplates").s(it)) }
+            listOf("khata","winback").forEach { f.Input(it,it.label(),initial = data.o("whatsappTemplates").s(it)) }
         }
         Action("Save settings",!busy) {
             val body = f.payload("restaurantName").put("taxByPaymentMethod",f.payload(*methods.toTypedArray()))
@@ -48,7 +48,7 @@ import app.retailo.shop.data.*
 @Composable fun Shop.Branch() = Load("branches/${branch.id}") { data ->
     val f = form()
     Page {
-        listOf("name","address","city","area","phone").forEach { f.input(it,it.label(),initial = data.s(it)) }
+        listOf("name","address","city","area","phone").forEach { f.Input(it,it.label(),initial = data.s(it)) }
         Action("Save branch",!busy) {
             update("branches/${branch.id}",f.payload("name","address","city","area","phone"))
         }
@@ -62,16 +62,16 @@ import app.retailo.shop.data.*
     Page {
         Panel {
             Hint(me.o("user").s("email"))
-            f.input("name","Your name",initial = me.o("user").name)
+            f.Input("name","Your name",initial = me.o("user").name)
             Link("Save name") { update("me/profile",f.payload("name")) }
         }
         Panel {
-            Field("Counter PIN",pin,"password") { pin = it }
+            Field("Counter PIN",pin,kind = "password") { pin = it }
             Link("Set PIN") { save("me/pin",obj("pin" to pin)) }
         }
         Panel {
-            Field("Current password",old,"password") { old = it }
-            Field("New password",new,"password") { new = it }
+            Field("Current password",old,kind = "password") { old = it }
+            Field("New password",new,kind = "password") { new = it }
             Link("Change password") {
                 save("auth/change-password",obj("currentPassword" to old,"newPassword" to new,"revokeOtherSessions" to true))
             }
