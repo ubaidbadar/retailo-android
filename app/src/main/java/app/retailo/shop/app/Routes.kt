@@ -37,6 +37,8 @@ import kotlinx.coroutines.*
         "branch" -> Branch()
         "inbox","thread" -> Inbox(v)
         "register","locked" -> Counter(v)
+        "importProducts","importCustomers" -> Import(v.route == "importProducts")
+        "pending" -> Pending()
         else -> Team(v)
     }
 }

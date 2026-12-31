@@ -104,11 +104,6 @@ class Shop @JvmOverloads constructor(app: Application, val api: Api = Api(Vault(
     fun save(path: String, data: Obj, method: String = "POST", done: (Obj) -> Unit = { pop() }) = runTask {
         val answer = api.call(path, data, method)
         refresh++
-        if (path == "orders" && terminal && me.o("device").o("settings").optBoolean("lockAfterOrder")) {
-            locked()
-            api.call("pos/lock",Obj())
-            return@runTask
-        }
         done(answer)
     }
     fun signOut() = ask("Sign out of Retailo?") {

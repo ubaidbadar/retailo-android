@@ -14,6 +14,7 @@ class CounterTest {
     private fun start(permissions: List<String>) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val fake = object : Api(Vault(app)) {
+            override fun watchOrders() = kotlinx.coroutines.flow.emptyFlow<Unit>()
             override suspend fun call(path: String, body: Obj?, method: String): Obj = when(path) {
                 "me" -> obj("user" to obj("name" to "Test cashier"),"workplace" to obj(
                     "restaurant" to obj("_id" to "shop", "name" to "Paint House"),
@@ -43,6 +44,7 @@ class CounterTest {
         ui.onNodeWithText("Primer").performClick()
         ui.onNodeWithText("Review (1)",substring = true).performClick()
         ui.onNodeWithText("Save bill",substring = true).performClick()
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Bill #19").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Bill #19").assertExists()
     }
     @Test fun restrictedStaffCannotSell() {

@@ -34,6 +34,7 @@ import java.time.LocalDate
     Page {
         Entry(branch.name.ifBlank { "Choose a branch" }, me.o("user").name, photo = store.s("logo")) { if (terminal) lockCounter() else go("stores","Your stores") }
         if (can("orders:create")) Action("+   New bill",branch.id.isNotBlank()) { go("sale","New bill") }
+        if(can("orders:create")) Pending(link = true)
         if (can("reports:view")) Range { query ->
             Load("dashboard?$query") { data ->
                 val stats = data.o("stats")

@@ -26,7 +26,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.*
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<Shop>()
@@ -48,6 +49,19 @@ class MainActivity : ComponentActivity() {
             while (isActive) {
                 delay(500)
                 if (!busy && android.os.SystemClock.elapsedRealtime() - touched >= idle) lockCounter()
+            }
+        }
+    }
+    val owner = LocalLifecycleOwner.current
+    val visible = page.route in listOf("home","orders","bill","products","cash","customers","khata")
+    LaunchedEffect(scopeKey,visible,owner) {
+        if (visible && can("orders:view")) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var reconnect = false
+            while (isActive) {
+                if (reconnect) refresh++
+                api.watchOrders().collect { if(!busy) refresh++ }
+                reconnect = true
+                delay(5000)
             }
         }
     }

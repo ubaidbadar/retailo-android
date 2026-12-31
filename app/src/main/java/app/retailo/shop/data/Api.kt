@@ -9,6 +9,7 @@ import java.security.KeyStore
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.awaitClose
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -83,6 +84,34 @@ open class Api(val vault: Vault) : CookieJar {
     @Synchronized fun clear() {
         cookies.clear()
         vault.write(BuildConfig.API, null)
+    }
+    // The server periodically ends streams. A fresh snapshot after reconnect fills any gap.
+    open fun watchOrders(): kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.callbackFlow {
+        val request = Request.Builder().url("${BuildConfig.API}/api/v1/orders/stream")
+            .header("Accept","text/event-stream").build()
+        val stream = client.newBuilder().callTimeout(0,java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(22,java.util.concurrent.TimeUnit.SECONDS).build().newCall(request)
+        stream.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: java.io.IOException) { close() }
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    response.use {
+                        if(!it.isSuccessful) {
+                            if(it.code == 401 || it.code == 403) trySend(Unit)
+                            return
+                        }
+                        val source = it.body?.source() ?: return
+                        while (!call.isCanceled()) {
+                            val line = source.readUtf8Line() ?: break
+                            if (line.startsWith("event:") && line.contains("order.")) trySend(Unit)
+                        }
+                    }
+                } catch (_: java.io.IOException) {
+                    // Retry while the screen is visible.
+                } finally { close() }
+            }
+        })
+        awaitClose { stream.cancel() }
     }
     open suspend fun call(path: String, body: Obj? = null, method: String = if (body == null) "GET" else "POST"): Obj =
         withContext(Dispatchers.IO) {

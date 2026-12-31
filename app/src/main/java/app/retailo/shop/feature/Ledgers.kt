@@ -37,6 +37,7 @@ import android.net.Uri
                 Field("Find by name or phone",q) { q = it }
                 if (!supplier) Choices(listOf("all","khata","vip","inactive"),filter) { filter = it }
                 if (edit) Link("+ New ${title.lowercase()}") { go(title.lowercase()+"Edit","New ${title.lowercase()}") }
+                if(!supplier && can("customers:import")) Link("Import CSV") { go("importCustomers","Import customers") }
                 var term by remember { mutableStateOf(q) }
                 LaunchedEffect(q) { delay(300); term = q }
                 Load(if (supplier) path else "customers?segment=$filter&q=${term.url()}") { result ->
@@ -96,6 +97,21 @@ import android.net.Uri
                 }
                 if(supplier || can("orders:view")) Entry(if(supplier) "Purchases" else "Bills") {
                     go(if(supplier) "purchases" else "orders",person.name,person.id)
+                }
+                if(!supplier && can("customers:delete")) {
+                    var merge by remember { mutableStateOf(false) }
+                    Link("Merge duplicate") { merge = !merge }
+                    if(merge) Load("customers") { people ->
+                        Picker("Choose duplicate",people.rows().filter { it.id != person.id },"") { id ->
+                            val other = people.rows().first { it.id == id }
+                            ask("Move bills and balance from ${other.name} (${other.s("phone")}) to ${person.name} and remove the duplicate?") {
+                                save("$root/merge",obj("customerId" to id)) { merge = false }
+                            }
+                        }
+                    }
+                }
+                if(if(supplier) edit else can("customers:delete")) Link("Delete contact",true) {
+                    ask("Delete ${person.name}?") { save(root,Obj(),"DELETE") }
                 }
                 Heading("Khata")
                 if(supplier) Ledger(person.rows("entries"),null)

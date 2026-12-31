@@ -140,15 +140,32 @@ class Form {
 }
 @Composable fun Shop.Load(path: String, content: @Composable (Obj) -> Unit) {
     var data by remember(path) { mutableStateOf<Obj?>(null) }
+    var cached by remember(path) { mutableStateOf(false) }
     var problem by remember(path) { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(path, refresh, attempt) {
         problem = ""
-        try { data = api.call(path) } catch (e: Exception) { problem = fail(e) }
+        val cacheKey = if(path == "menu" && page.route == "sale") "menu/$scopeKey/${can("menu:cost")}" else null
+        try {
+            val answer = api.call(path)
+            cached = false
+            data = answer
+            if(cacheKey != null) withContext(Dispatchers.IO) { api.vault.write(cacheKey, answer.toString()) }
+        } catch (e: Exception) {
+            if (cacheKey != null && e is java.io.IOException) {
+                data = withContext(Dispatchers.IO) { api.vault.read(cacheKey)?.let { Obj(it) } }
+                cached = data != null
+            }
+            if (!cached) problem = fail(e)
+        }
     }
     when {
         problem.isNotEmpty() -> Panel { Hint(problem); Link("Retry") { attempt++ } }
         data == null -> Skeleton()
+        cached -> Column {
+            Hint("Offline · Last loaded prices and stock")
+            content(data!!)
+        }
         else -> content(data!!)
     }
 }

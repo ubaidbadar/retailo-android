@@ -111,7 +111,7 @@ private fun Line.json(buy: Boolean) = obj("itemId" to product, "sizeId" to size,
         Action(if (buy) "Record purchase   ·   ${money(sum.total)}" else "Save bill   ·   ${money(sum.total)}",
             !busy && lines.isNotEmpty()) {
             when {
-                lines.any { !it.valid() } -> error = "Check quantity and rate on each line."
+                lines.any { !it.valid() || !buy && it.price.toDouble() <= 0 } -> error = "Check quantity and rate on each line."
                 (buy || credit) && party.isEmpty() -> error = if(buy) "Choose a supplier." else "Choose a customer for khata."
                 delivery && f["address"].isBlank() -> error = "Enter the delivery address."
                 listOf("discount","fee","paid").any { f[it].isNotBlank() && !f[it].matches(Regex("[0-9]{1,9}")) } ->
@@ -128,10 +128,12 @@ private fun Line.json(buy: Boolean) = obj("itemId" to product, "sizeId" to size,
                             .put("paymentMethod",method).put("paidNow",paid).put("type",if(delivery) "delivery" else "takeaway")
                         if (delivery) body.put("deliveryFee",fee).put("address",f["address"]).put("area",f["area"]).put("rider",f["rider"])
                     }
-                    save(path,body) {
+                    val done: (Obj) -> Unit = {
                         pop()
                         if (can("$path:view")) go(if(buy) "purchase" else "bill",if(buy) "Purchase" else "Bill",it.id)
                     }
+                    if (buy) save(path,body,done = done)
+                    else placeBill(body.put("placedAt",java.time.Instant.now().toString()),sum.total,done)
                 }
             }
         }

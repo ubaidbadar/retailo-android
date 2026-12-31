@@ -71,7 +71,7 @@ fun Obj.matchesProduct(term: String) = join(name,s("brand"),s("description")).co
                 item { Field("Name, colour or barcode",search) { search = it } }
                 item { Choices(listOf("All","Low stock","Hidden") + categories.map { it.name },filter) { filter = it } }
                 if (can("menu:update")) item {
-                    Row { Link("+ Product") { go("productEdit","New product") }; Link("Categories") { go("categories","Categories") } }
+                    Row { Link("+ Product") { go("productEdit","New product") }; Link("Import") { go("importProducts","Import products") }; Link("Categories") { go("categories","Categories") } }
                 }
                 if (shown.isEmpty()) item { Hint("No products found.") }
                 items(shown,key = { it.id }) { p ->
