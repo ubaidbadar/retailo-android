@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
         val holder = rememberSaveableStateHolder()
         BackHandler(stack.size > 1 || busy) { back() }
         Scaffold(Modifier.imePadding(), bottomBar = {
-            if (current.route in listOf("home","orders","more")) Tabs()
+            if (stack.size == 1 && current.route in listOf("home","orders","more")) Tabs()
         }) { inset ->
             Column(Modifier.padding(inset).fillMaxSize()) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))

@@ -26,6 +26,12 @@ import kotlinx.coroutines.*
         "products","categories","product","productEdit" -> Products(v)
         "count" -> Count(v)
         "sale","buy" -> Checkout(v.route == "buy")
+        "customers","suppliers","khata","customer","supplier","customerEdit","supplierEdit","customerPay","supplierPay" -> People(v)
+        "cash" -> Cash()
+        "cashEntry" -> Payment("cash",true)
+        "orders","purchases" -> Records(v)
+        "purchase","bill" -> Record(v)
+        "return" -> Return(v)
         else -> Unit
     }
 }

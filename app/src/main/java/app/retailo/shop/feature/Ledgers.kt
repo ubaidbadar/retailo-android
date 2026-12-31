@@ -1,0 +1,161 @@
+package app.retailo.shop
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import app.retailo.shop.data.*
+import kotlinx.coroutines.*
+
+import java.util.UUID
+import android.content.Intent
+import android.net.Uri
+
+@Composable fun Shop.People(v: Visit) {
+    val supplier = v.route.startsWith("supplier")
+    val path = if(supplier) "suppliers" else "customers"
+    val title = if(supplier) "Supplier" else "Customer"
+    val balance = if(supplier) "balance" else "khataBalance"
+    val edit = can(if(supplier) "purchases:manage" else "customers:manage")
+    val pay = can(if(supplier) "purchases:pay" else "customers:khata")
+    val root = "$path/${v.arg}"
+    val f = form()
+    when(v.route) {
+        "suppliers","customers","khata" -> {
+            var q by rememberSaveable { mutableStateOf("") }
+            var filter by rememberSaveable { mutableStateOf(if(v.route == "khata") "khata" else "all") }
+            Column(Modifier.padding(horizontal = gutter)) {
+                Field("Find by name or phone",q) { q = it }
+                if (!supplier) Choices(listOf("all","khata","vip","inactive"),filter) { filter = it }
+                if (edit) Link("+ New ${title.lowercase()}") { go(title.lowercase()+"Edit","New ${title.lowercase()}") }
+                var term by remember { mutableStateOf(q) }
+                LaunchedEffect(q) { delay(300); term = q }
+                Load(if (supplier) path else "customers?segment=$filter&q=${term.url()}") { result ->
+                    val people = result.rows().filter { !supplier || join(it.name,it.s("phone")).contains(q,true) }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        if(people.isEmpty()) item { Hint("No matches yet.") }
+                        items(people,key = { it.id }) { row ->
+                            Entry(row.name,row.s("phone"),row.rs(balance)) { go(title.lowercase(),row.name,row.id) }
+                        }
+                    }
+                }
+            }
+        }
+        "customerEdit","supplierEdit" -> {
+            val fields: @Composable (Obj) -> Unit = { person ->
+                Page {
+                    Panel {
+                        f.input("name","Name",initial = person.name)
+                        f.input("phone","Mobile","phone",person.s("phone"))
+                        if (!supplier) {
+                            f.input("altPhone","Other number","phone",person.s("altPhone"))
+                            f.input("area","Area",initial = person.s("area"))
+                        }
+                        f.input("notes","Notes",initial = person.s("notes"))
+                        if (v.arg.isBlank()) f.input("opening","Opening balance","number")
+                    }
+                    Action("Save", !busy && f["name"].isNotBlank()) {
+                        val data = f.payload("name","phone","notes")
+                        if (!supplier) data.put("altPhone",f["altPhone"]).put("area", f["area"])
+                        if(v.arg.isBlank()) {
+                            data.put(if(supplier) "openingBalance" else "openingKhata",f["opening"].ifBlank { "0" })
+                            save(path,data)
+                        } else save(root,data,"PATCH")
+                    }
+                }
+            }
+            if(v.arg.isBlank()) fields(Obj()) else Load(root,fields)
+        }
+        "customerPay","supplierPay" -> Payment("$root/khata",false)
+        else -> Load(root) { person ->
+            val context = LocalContext.current
+            val phone = person.s("phone")
+            Page {
+                Panel(true) {
+                    Hint(if(supplier) "We owe" else "Customer balance")
+                    Text(person.rs(balance),fontSize = 30.sp,fontWeight = FontWeight.Bold)
+                    Hint(join(phone,person.s("area"),person.s("notes")))
+                }
+                if (pay) Action(if(supplier) "Pay supplier" else "Record payment") { go(v.route+"Pay",person.name,v.arg) }
+                Row {
+                    if (edit) Link("Edit") { go(v.route+"Edit","Edit ${title.lowercase()}",v.arg) }
+                    if(phone.isNotBlank()) Link("Call") {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",phone,null))) }
+                            .onFailure { error = "No phone app available." }
+                    }
+                    Link("Share balance") { context.share("${store.name}\n${person.name}\nBalance: ${person.rs(balance)}") }
+                }
+                if(supplier || can("orders:view")) Entry(if(supplier) "Purchases" else "Bills") {
+                    go(if(supplier) "purchases" else "orders",person.name,person.id)
+                }
+                Heading("Khata")
+                if(supplier) Ledger(person.rows("entries"),null)
+                else Load("$root/khata") { Ledger(it.rows(),if(pay) root else null) }
+            }
+        }
+    }
+}
+@Composable private fun Shop.Ledger(entries: List<Obj>, root: String?) {
+    if (entries.isEmpty()) Hint("No entries yet.")
+    entries.forEach { e ->
+        Entry(e.s("type").label(),join(e.s("createdAt").take(10),e.s("method"),e.s("note"),"Balance ${e.rs("balanceAfter")}"),e.rs("amount"))
+        if (root != null && e.s("type") in listOf("payment","adjustment") && e.s("reversedAt").isBlank())
+            Link("Reverse entry",true) {
+                ask("Reverse ${e.rs("amount")} on this account?") { save("$root/khata/${e.id}/reverse",Obj()) {} }
+            }
+    }
+}
+@Composable fun Shop.Payment(path: String, cash: Boolean) {
+    val f = form()
+    var type by rememberSaveable { mutableStateOf(if(cash) "expense" else "payment") }
+    var method by rememberSaveable { mutableStateOf("cash") }
+    val id = rememberSaveable { UUID.randomUUID().toString() }
+    Page {
+        Panel {
+            Choices(if(cash) listOf("expense","in","out") else listOf("payment","adjustment"),type) { type = it }
+            if(type == "adjustment") Hint("Positive increases the balance. Negative reduces it.")
+            f.input("amount","Amount in rupees","number")
+            Choices(methods,method) { method = it }
+            f.input("note","Note")
+        }
+        val amount = f["amount"].toLongOrNull() ?: 0L
+        Action("Save $type", !busy && (amount > 0 || type == "adjustment" && amount < 0) && (!cash || f["note"].isNotBlank())) {
+            val data = obj("type" to type,"method" to method,"amount" to amount,"note" to f["note"])
+            if (cash) data.put("clientId",id)
+            save(path,data)
+        }
+    }
+}
+@Composable fun Shop.Cash() {
+    Page {
+        if(can("cash:manage")) Action("+ Cash entry") { go("cashEntry","Cash entry") }
+        Range { range ->
+            Load("cash?$range") { data ->
+                Panel(true) {
+                    PairRow("Opening cash",data.o("drawer").rs("opening"))
+                    PairRow("Closing cash",data.o("drawer").rs("closing"))
+                }
+                Panel { methods.forEach { PairRow(it.label(),data.o("net").rs(it)) } }
+                Heading("Entries")
+                if(data.rows("entries").isEmpty()) Hint("No entries for these dates.")
+                data.rows("entries").forEach { e ->
+                    Entry(e.s("note"),join(e.s("type"),e.s("method"),e.s("dayKey")),e.rs("amount"))
+                    if (can("cash:manage") && e.s("dayKey") == java.time.LocalDate.now(java.time.ZoneId.of("Asia/Karachi")).toString())
+                        Link("Remove",true) { ask("Remove ${e.rs("amount")} from the cash book?") { save("cash/${e.id}",Obj(),"DELETE") {} } }
+                }
+            }
+        }
+    }
+}
+fun android.content.Context.share(text: String) {
+    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),"Share"))
+}
