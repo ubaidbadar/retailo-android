@@ -1,0 +1,100 @@
+package app.retailo.shop.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties.*
+import android.util.Base64
+import app.retailo.shop.BuildConfig
+import java.security.KeyStore
+import javax.crypto.*
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.*
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.*
+
+typealias Obj = JSONObject
+fun obj(vararg pairs: Pair<String, Any?>) = Obj().apply { pairs.forEach { put(it.first, it.second) } }
+fun Obj.s(key: String) = if (isNull(key)) "" else optString(key)
+fun Obj.o(key: String) = optJSONObject(key) ?: Obj()
+fun Obj.rows(key: String = "rows"): List<Obj> {
+    val array = optJSONArray(key) ?: return emptyList()
+    return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+}
+val Obj.id get() = s("_id")
+val Obj.name get() = s("name")
+class Failure(val status: Int, val code: String, message: String) : Exception(message)
+
+// Session data and local drafts stay on this device. Encryption keys never leave Android Keystore.
+class Vault(context: Context) {
+    private val prefs = context.getSharedPreferences("private", 0)
+    private val key by lazy {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.getKey("retailo", null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder("retailo", PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
+                .setBlockModes(BLOCK_MODE_GCM).setEncryptionPaddings(ENCRYPTION_PADDING_NONE).build())
+            generateKey()
+        }
+    }
+    fun read(name: String): String? {
+        val raw = prefs.getString(name, null) ?: return null
+        return runCatching {
+            val bytes = Base64.decode(raw, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
+            cipher.updateAAD(name.toByteArray())
+            String(cipher.doFinal(bytes, 12, bytes.size - 12))
+        }.getOrNull()
+    }
+    fun write(name: String, data: String?) {
+        if (data == null) {
+            prefs.edit().remove(name).apply()
+            return
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD(name.toByteArray())
+        prefs.edit().putString(name, Base64.encodeToString(cipher.iv + cipher.doFinal(data.toByteArray()), Base64.NO_WRAP)).apply()
+    }
+}
+
+class Api(val vault: Vault) : CookieJar {
+    private val client = OkHttpClient.Builder().cookieJar(this).followRedirects(false)
+        .retryOnConnectionFailure(false).callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+    private val origin = BuildConfig.API.toHttpUrl()
+    private val cookies by lazy {
+        vault.read(BuildConfig.API).orEmpty().lines().mapNotNull { Cookie.parse(origin, it) }.toMutableList()
+    }
+    @Synchronized override fun loadForRequest(url: HttpUrl) =
+        cookies.filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
+    @Synchronized override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        for (cookie in cookies) {
+            this.cookies.removeAll { it.name == cookie.name && it.path == cookie.path }
+            if (cookie.expiresAt > System.currentTimeMillis()) this.cookies.add(cookie)
+        }
+        vault.write(BuildConfig.API, this.cookies.filter { it.persistent }.joinToString("\n"))
+    }
+    @Synchronized fun clear() {
+        cookies.clear()
+        vault.write(BuildConfig.API, null)
+    }
+    suspend fun call(path: String, body: Obj? = null, method: String = if (body == null) "GET" else "POST"): Obj =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url("${BuildConfig.API}/api/v1/$path")
+                .method(method, body?.toString()?.toRequestBody("application/json".toMediaType())).build()
+            client.newCall(request).execute().use { response ->
+                val data = response.body?.string().orEmpty().trim()
+                val result = when {
+                    data.startsWith("[") -> obj("rows" to JSONArray(data))
+                    data.startsWith("{") -> Obj(data)
+                    data.isEmpty() && response.isSuccessful -> Obj()
+                    else -> throw Failure(response.code, "", "The store server is unavailable. Check your connection.")
+                }
+                if (!response.isSuccessful) throw Failure(response.code, result.s("code"),
+                    result.s("message").ifBlank { "Request failed (${response.code}). Try again." })
+                result
+            }
+        }
+}
