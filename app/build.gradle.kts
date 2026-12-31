@@ -13,6 +13,9 @@ android {
         applicationId = "app.retailo.shop"
         minSdk = 26
         targetSdk = 37
+        val api = providers.gradleProperty("retailoApi").orElse("https://api.retailo.restora.live").get().trimEnd('/')
+        require(api.startsWith("https://"))
+        buildConfigField("String", "API", "\"$api\"")
         versionCode = 1
         versionName = "1.0"
 
@@ -33,10 +36,20 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
 dependencies {
+    implementation(libs.scanner)
+    implementation(libs.credentialsCore)
+    implementation(libs.credentialsPlay)
+    implementation(libs.googleId)
+    implementation(libs.lifecycleCompose)
+
+    implementation(libs.materialIcons)
+    implementation(libs.okhttp)
+    implementation(libs.coilCompose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
