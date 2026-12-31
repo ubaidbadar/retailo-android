@@ -34,7 +34,7 @@ fun Context.printReceipt(rows: List<String>) {
                         if(cancel.isCanceled) return callback.onWriteCancelled()
                         val top = layout.getLineTop(line)
                         do { line++ } while (line < layout.lineCount && layout.getLineBottom(line) - top <= rect.height())
-                        if (ranges.any { it.contains(index) }) {
+                        if (ranges.any { index in it.start..it.end }) {
                             val page = document.startPage(index)
                             page.canvas.clipRect(0,0,rect.width(),layout.getLineTop(line)-top)
                             page.canvas.translate(0f,-top.toFloat())
