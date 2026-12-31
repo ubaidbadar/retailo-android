@@ -60,7 +60,7 @@ class Vault(context: Context) {
     }
 }
 
-class Api(val vault: Vault) : CookieJar {
+open class Api(val vault: Vault) : CookieJar {
     private val client = OkHttpClient.Builder().cookieJar(this).followRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
     private val origin = BuildConfig.API.toHttpUrl()
@@ -76,11 +76,15 @@ class Api(val vault: Vault) : CookieJar {
         }
         vault.write(BuildConfig.API, this.cookies.filter { it.persistent }.joinToString("\n"))
     }
+    @Synchronized fun keepDeviceOnly() {
+        cookies.removeAll { it.name != "pos_device_token" }
+        saveFromResponse(origin,emptyList())
+    }
     @Synchronized fun clear() {
         cookies.clear()
         vault.write(BuildConfig.API, null)
     }
-    suspend fun call(path: String, body: Obj? = null, method: String = if (body == null) "GET" else "POST"): Obj =
+    open suspend fun call(path: String, body: Obj? = null, method: String = if (body == null) "GET" else "POST"): Obj =
         withContext(Dispatchers.IO) {
             val request = Request.Builder().url("${BuildConfig.API}/api/v1/$path")
                 .method(method, body?.toString()?.toRequestBody("application/json".toMediaType())).build()

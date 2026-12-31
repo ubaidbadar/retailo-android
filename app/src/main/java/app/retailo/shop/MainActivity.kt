@@ -20,6 +20,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
@@ -28,14 +29,28 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
+    private val model by viewModels<Shop>()
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        model.touched = android.os.SystemClock.elapsedRealtime()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { Retailo(viewModel()) }
+        setContent { Retailo(model) }
     }
 }
 
 @Composable fun Retailo(shop: Shop) = with(shop) {
+    LaunchedEffect(terminal) {
+        if (terminal) {
+            val idle = me.o("device").o("settings").optLong("idleLockSeconds",90) * 1000L
+            while (isActive) {
+                delay(500)
+                if (!busy && android.os.SystemClock.elapsedRealtime() - touched >= idle) lockCounter()
+            }
+        }
+    }
     val appearance = settings.o("appearance")
     val dark = when (appearance.s("mode")) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val brand = when (appearance.s("theme")) {

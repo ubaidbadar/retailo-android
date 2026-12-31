@@ -32,7 +32,7 @@ import java.time.LocalDate
 }
 @Composable fun Shop.Home() {
     Page {
-        Entry(branch.name.ifBlank { "Choose a branch" }, me.o("user").name, photo = store.s("logo")) { go("stores","Your stores") }
+        Entry(branch.name.ifBlank { "Choose a branch" }, me.o("user").name, photo = store.s("logo")) { if (terminal) lockCounter() else go("stores","Your stores") }
         if (can("orders:create")) Action("+   New bill",branch.id.isNotBlank()) { go("sale","New bill") }
         if (can("reports:view")) Range { query ->
             Load("dashboard?$query") { data ->
@@ -61,7 +61,7 @@ import java.time.LocalDate
 }
 @Composable fun Shop.More() {
     Page {
-        Entry(store.name,branch.name,photo = store.s("logo")) { go("stores","Your stores") }
+        Entry(store.name,branch.name,photo = store.s("logo")) { if (terminal) lockCounter() else go("stores","Your stores") }
         listOf(
             Triple("products","Products","menu:view"),Triple("customers","Customers","customers:view"),
             Triple("khata","Khata","customers:view"),Triple("suppliers","Suppliers","purchases:view"),
@@ -70,6 +70,10 @@ import java.time.LocalDate
             Triple("roles","Roles","roles:manage"),Triple("audit","Activity","audit:view"),
             Triple("devices","Devices","devices:manage"),Triple("settings","Store settings","settings:manage")
         ).forEach { (route,title,permission) -> if (can(permission)) Entry(title) { go(route,title) } }
+        if(terminal) {
+            Action("Lock counter") { lockCounter() }
+            return@Page
+        }
         Entry("My account",me.o("user").s("email")) { go("account","My account") }
         Link("Sign out",true) { signOut() }
     }

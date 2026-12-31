@@ -9,8 +9,7 @@ import kotlinx.coroutines.*
 
 data class Visit(val route: String, val title: String, val arg: String = "", val serial: Long = System.nanoTime())
 
-class Shop(app: Application) : AndroidViewModel(app) {
-    val api = Api(Vault(app))
+class Shop @JvmOverloads constructor(app: Application, val api: Api = Api(Vault(app))) : AndroidViewModel(app) {
     var me by mutableStateOf(Obj())
         private set
     val work get() = me.o("workplace")
@@ -52,13 +51,37 @@ class Shop(app: Application) : AndroidViewModel(app) {
     }
     fun ask(text: String, action: () -> Unit) { confirm = text to action }
     fun enter(data: Obj) {
+        touched = android.os.SystemClock.elapsedRealtime()
         me = data.optJSONObject("me") ?: data
         if (store.id.isEmpty()) go("stores", "Your stores", root = true)
         else go("home", store.name, root = true)
     }
+    val terminal get() = me.s("mode") == "pos"
+    var touched by mutableLongStateOf(android.os.SystemClock.elapsedRealtime())
+    fun locked() {
+        me = Obj()
+        confirm = null
+        go("locked","Unlock counter",root = true)
+    }
+    fun lockCounter() = runTask {
+        locked()
+        api.call("pos/lock",Obj())
+    }
+    fun update(path: String, data: Obj) = runTask {
+        api.call(path,data,"PATCH")
+        enter(api.call("me"))
+    }
     fun fail(e: Exception): String {
         if (e is CancellationException) throw e
-        if (e is Failure && e.status == 401 && (me.has("user") || page.route == "start")) {
+        if (e is Failure && e.code == "pos_locked") {
+            locked()
+            return ""
+        }
+        if (e is Failure && e.code == "context_lost") {
+            me = Obj()
+            go("start","Retailo",root = true)
+        }
+        if (e is Failure && e.status == 401 && (me.has("user") || page.route == "start" || e.code == "signed_out")) {
             me = Obj()
             confirm = null
             go("login", "Sign in", root = true)
@@ -81,6 +104,11 @@ class Shop(app: Application) : AndroidViewModel(app) {
     fun save(path: String, data: Obj, method: String = "POST", done: (Obj) -> Unit = { pop() }) = runTask {
         val answer = api.call(path, data, method)
         refresh++
+        if (path == "orders" && terminal && me.o("device").o("settings").optBoolean("lockAfterOrder")) {
+            locked()
+            api.call("pos/lock",Obj())
+            return@runTask
+        }
         done(answer)
     }
     fun signOut() = ask("Sign out of Retailo?") {
@@ -93,6 +121,12 @@ class Shop(app: Application) : AndroidViewModel(app) {
             go("login", "Sign in", root = true)
         }
     }
-    fun restore() = runTask { enter(api.call("me")) }
+    fun restore() = runTask {
+        val result = api.call("me")
+        if (result.s("mode") == "pos") {
+            locked()
+            api.call("pos/lock",Obj())
+        } else enter(result)
+    }
     init { restore() }
 }

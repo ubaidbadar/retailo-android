@@ -32,6 +32,11 @@ import kotlinx.coroutines.*
         "orders","purchases" -> Records(v)
         "purchase","bill" -> Record(v)
         "return" -> Return(v)
-        else -> Unit
+        "settings" -> Settings()
+        "account" -> Account()
+        "branch" -> Branch()
+        "inbox","thread" -> Inbox(v)
+        "register","locked" -> Counter(v)
+        else -> Team(v)
     }
 }
