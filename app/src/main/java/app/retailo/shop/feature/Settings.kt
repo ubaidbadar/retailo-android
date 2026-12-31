@@ -19,7 +19,7 @@ import app.retailo.shop.data.*
         Panel {
             Heading("Appearance")
             Choices(listOf("light","dark","system"),mode) { mode = it }
-            Choices(listOf("indigo","saffron","emerald","ocean","bordeaux","onyx"),theme) { theme = it }
+            Choices(listOf("indigo","saffron","emerald","ocean","bordeaux","onyx"),theme,wrap = true) { theme = it }
             Heading("Custom sale prices")
             Choices(listOf("Allow","Disable"),if(custom) "Allow" else "Disable") { custom = it == "Allow" }
         }

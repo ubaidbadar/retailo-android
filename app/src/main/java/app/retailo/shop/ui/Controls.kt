@@ -30,7 +30,8 @@ val gutter = 16.dp
 val rounded = RoundedCornerShape(16.dp)
 val control = RoundedCornerShape(12.dp)
 val methods = listOf("cash","card","jazzcash","easypaisa","bank")
-fun String.label() = replaceFirstChar { it.uppercase() }
+private val wordBoundary = Regex("(?<=[a-z])(?=[A-Z])")
+fun String.label() = replace('_',' ').replace('-',' ').replace(wordBoundary," ").replaceFirstChar { it.uppercase() }
 fun money(n: Number) = "Rs " + java.text.DecimalFormat("#,##0.##").format(n)
 fun Obj.rs(key: String) = money(optDouble(key, 0.0))
 fun String.url() = android.net.Uri.encode(this)
@@ -140,8 +141,8 @@ class Form {
     save = { it.values.filterValues { value -> !value.startsWith("data:image") } }, restore = { map -> Form().apply { map.forEach { (k,v) -> this[k] = v as String } } }
 )) { Form() }
 
-@Composable fun Choices(options: List<String>, selected: String, select: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+@Composable fun Choices(options: List<String>, selected: String, wrap: Boolean = false, select: (String) -> Unit) {
+    val chips: @Composable () -> Unit = {
         options.forEach { option ->
             val active = selected == option
             FilterChip(active,{ select(option) },{
@@ -156,6 +157,8 @@ class Form {
                 selectedContainerColor = colors.primaryContainer,selectedLabelColor = colors.primary))
         }
     }
+    if(wrap) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+    else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
 }
 
 @Composable fun Picker(label: String, options: List<Obj>, selected: String, optional: Boolean = false, select: (String) -> Unit) {
@@ -165,12 +168,13 @@ class Form {
         var search by remember { mutableStateOf("") }
         Sheet(label, { open = false }) {
             Field("Search", search,kind = "search") { search = it }
+            val matches = remember(options,search) { options.filter { join(it.name,it.s("phone")).contains(search,true) } }
             LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 if (optional) item { Entry("Walk-in") { select(""); open = false } }
-                items(options.filter { join(it.name, it.s("phone")).contains(search, true) }) {
+                items(matches) {
                     Entry(it.name, it.s("phone")) { select(it.id); open = false }
                 }
-                if (options.isEmpty()) item { Hint("No records yet.") }
+                if (matches.isEmpty()) item { Hint(if(search.isBlank()) "No records yet." else "No matches found.") }
             }
         }
     }
@@ -192,7 +196,7 @@ class Form {
 }
 class MenuSnapshot(var menu: Obj? = null, var offline: Boolean = false)
 
-@Composable fun Shop.Load(path: String, snapshot: MenuSnapshot? = null, content: @Composable (Obj) -> Unit) {
+@Composable fun Shop.Load(path: String, snapshot: MenuSnapshot? = null, onFailure: (@Composable () -> Unit)? = null, content: @Composable (Obj) -> Unit) {
     var data by remember(path) { mutableStateOf(snapshot?.menu) }
     var cached by remember(path) { mutableStateOf(snapshot?.offline ?: false) }
     var problem by remember(path) { mutableStateOf("") }
@@ -219,7 +223,10 @@ class MenuSnapshot(var menu: Obj? = null, var offline: Boolean = false)
         }
     }
     when {
-        problem.isNotEmpty() -> Panel { Hint(problem); Link("Retry") { attempt++ } }
+        problem.isNotEmpty() -> {
+            Panel { Hint(problem); Link("Retry") { attempt++ } }
+            onFailure?.invoke()
+        }
         data == null -> Skeleton()
         cached -> Column {
             Hint("Offline · Last loaded prices and stock")

@@ -2,6 +2,7 @@ package app.retailo.shop
 
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.*
@@ -26,13 +27,29 @@ import java.time.LocalDate
         "Yesterday" -> now.minusDays(1)
         else -> now
     }
-    Choices(listOf("Today","Yesterday","7 days","Month"),span) { span = it }
+    val ranges = listOf("Today","Yesterday","7 days","Month")
+    Row(Modifier.fillMaxWidth().background(colors.surface,control).padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        ranges.forEach { label ->
+            val active = span == label
+            Box(Modifier.weight(if(label == "Yesterday") 1.4f else 1f).clip(control)
+                .background(if(active) colors.primaryContainer else colors.surface)
+                .then(Modifier.selectable(selected = active) { span = label })
+                .heightIn(min = 44.dp).padding(vertical = 5.dp),contentAlignment = Alignment.Center) {
+                Text(label,style = MaterialTheme.typography.labelMedium,
+                    color = if(active) colors.primary else colors.onSurfaceVariant,
+                    fontWeight = if(active) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
     content("from=$first&to=${if (span == "Yesterday") first else now}")
 }
 @Composable fun Shop.Home() {
     Page {
+        if(can("orders:create")) Pending(link = true)
         if (can("reports:view")) Range { query ->
-            Load("dashboard?$query") { data ->
+            Load("dashboard?$query",onFailure = { Shortcuts() }) { data ->
                 val stats = data.o("stats")
                 SalesCard(stats)
                 Shortcuts()
@@ -59,7 +76,6 @@ import java.time.LocalDate
 }
 
 @Composable private fun Shop.Shortcuts() {
-    if(can("orders:create")) Pending(link = true)
     val links = listOf(
         Triple("products","Products",Mark.Box) to "menu:view",
         Triple("customers","Customers",Mark.People) to "customers:view",
@@ -122,7 +138,6 @@ import java.time.LocalDate
                 Text("Total sales",Modifier.weight(1f),fontSize = 14.sp)
                 val count = stats.optInt("orderCount")
                 Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha=.15f))
-                    .then(if(can("orders:view")) Modifier.clickable { go("orders","Bills",root = true) } else Modifier)
                     .padding(horizontal = 10.dp,vertical = 6.dp),verticalAlignment = Alignment.CenterVertically) {
                     Glyph(Mark.Bills,Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))

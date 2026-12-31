@@ -67,12 +67,13 @@ fun Obj.matchesProduct(term: String) = term.isBlank() || join(name,s("brand"),s(
                 item { ProductSearch(search) { search = it } }
                 item { Choices(listOf("All","Low stock","Hidden") + categories.map { it.name },filter) { filter = it } }
                 if (can("menu:update")) item {
-                    Row { Link("+ Product") { go("productEdit","New product") }; Link("Import") { go("importProducts","Import products") }; Link("Categories") { go("categories","Categories") } }
+                    FlowRow { Link("+ Product") { go("productEdit","New product") }; Link("Import") { go("importProducts","Import products") }; Link("Categories") { go("categories","Categories") } }
                 }
                 if (shown.isEmpty()) item { Empty(Mark.Box,"No products found","Try another name, barcode or category.") }
                 items(shown,key = { it.id }) { p ->
                     val sizes = p.rows("sizes")
-                    Entry(p.name,join(p.s("brand"), "${sizes.sumOf { it.optDouble("stock",0.0) }} ${p.s("unit")}", if(p.optBoolean("hidden")) "Hidden" else ""),
+                    val stock = sizes.sumOf { it.s("stock").toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO }
+                    Entry(p.name,join(p.s("brand"), "${stock.stripTrailingZeros().toPlainString()} ${p.s("unit")}", if(p.optBoolean("hidden")) "Hidden" else ""),
                         sizes.firstOrNull()?.rs("price").orEmpty(), p.s("photo"),mark = Mark.Box) { go("product",p.name,p.id) }
                 }
             }
@@ -88,7 +89,7 @@ fun Obj.matchesProduct(term: String) = term.isBlank() || join(name,s("brand"),s(
         }
         "productEdit" -> ProductForm(product, categories)
         else -> Page {
-            Entry(product.name,join(product.s("brand"),product.s("description")),photo = product.s("photo"))
+            Entry(product.name,join(product.s("brand"),product.s("description")),photo = product.s("photo"),mark = Mark.Box)
             if (can("menu:update")) Link("Edit product") { go("productEdit","Edit product",product.id) }
             product.rows("sizes").forEach { size ->
                 Panel {

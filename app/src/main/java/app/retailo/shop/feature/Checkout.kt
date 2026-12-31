@@ -5,7 +5,6 @@ import androidx.compose.foundation.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.ContentScale
 import java.math.BigDecimal
 import androidx.compose.foundation.lazy.*
@@ -70,7 +69,7 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                 else replace(lines.map { if (it == old) it.copy(quantity = (it.quantity.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).plus(java.math.BigDecimal.ONE).toPlainString()) else it })
             }
         }
-        Load("menu",menuState,picker)
+        Load("menu",menuState,content = picker)
         return
     }
     Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
@@ -111,7 +110,7 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                 Spacer(Modifier.height(gap))
                 Panel {
                     Heading("Payment")
-                    Choices(methods,method) { method = it }
+                    Choices(methods,method,wrap = true) { method = it }
                     if (!buy) Choices(listOf("Paid","Khata"),if(credit) "Khata" else "Paid") { credit = it == "Khata" }
                     if (credit || buy && can("purchases:pay")) f.Input("paid","Paid now","number")
                     if (buy) f.Input("note","Note")
@@ -218,11 +217,15 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                             Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(title,style = MaterialTheme.typography.titleSmall,maxLines = 2,overflow = TextOverflow.Ellipsis)
                                 val stock = size.optDouble("stock",0.0)
-                                val stockLabel = if (stock <= 0) "Out of stock" else "${size.s("stock")} ${p.s("unit")}"
+                                val stockLabel = when {
+                                    !size.has("stock") -> p.s("unit")
+                                    stock <= 0 -> "Out of stock"
+                                    else -> "${size.s("stock")} ${p.s("unit")}"
+                                }
                                 Text(join(p.s("brand"),stockLabel),style = MaterialTheme.typography.bodyMedium,
-                                    color = if(stock <= 0) colors.error else colors.onSurfaceVariant)
+                                    color = if(size.has("stock") && stock <= 0) colors.error else colors.onSurfaceVariant)
                             }
-                            Text(if(price.isBlank()) "Set cost" else money(price.toDoubleOrNull() ?: 0),
+                            Text(if(price.isBlank()) (if(buy) "Set cost" else "No price") else money(price.toDoubleOrNull() ?: 0),
                                 style = MaterialTheme.typography.titleSmall)
                             Box(Modifier.heightIn(min = 32.dp).widthIn(min = 32.dp).background(
                                 if(qty == null) colors.primaryContainer else colors.primary,control),contentAlignment = Alignment.Center) {

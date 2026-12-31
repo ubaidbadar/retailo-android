@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
         Scaffold(Modifier.imePadding(), bottomBar = {
             if (stack.size == 1 && current.route in listOf("home","orders","more")) {
                 Column(Modifier.navigationBarsPadding()) {
-                    if(current.route == "home" && can("orders:create")) {
+                    if(current.route in listOf("home","orders") && can("orders:create")) {
                         Box(Modifier.padding(horizontal = gutter,vertical = 4.dp)) {
                             Action("+ New bill",branch.id.isNotBlank() && !busy) { go("sale","New bill") }
                         }

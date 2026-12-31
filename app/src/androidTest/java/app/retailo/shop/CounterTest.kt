@@ -46,6 +46,8 @@ class CounterTest {
                         .put(obj("_id" to "p3","name" to "Wall Putty","unit" to "kg",
                             "sizes" to JSONArray().put(obj("_id" to "s3","price" to 320,"stock" to 0)))))
                 }
+                "orders/history" -> obj("summary" to obj("count" to 1,"sales" to 240),
+                    "orders" to JSONArray().put(call("orders/sale")))
                 "orders" -> {
                     check(body?.rows("items")?.single()?.s("qty") == "1")
                     check(body?.s("branchId") == "b")
@@ -53,7 +55,9 @@ class CounterTest {
                     if (dropped && sent.size == 1) throw java.io.IOException("Connection dropped")
                     obj("_id" to "sale")
                 }
-                "orders/sale" -> obj("_id" to "sale","dailyToken" to 19,"total" to 240)
+                "orders/sale" -> obj("_id" to "sale","dailyToken" to 19,"total" to 240,
+                    "items" to JSONArray().put(obj("name" to "Primer","qty" to 1,"unit" to "litre","price" to 240)),
+                    "paymentStatus" to "paid","paymentMethod" to "cash","paid" to 240,"dayKey" to "2026-12-31")
                 else -> Obj()
             }
         }
@@ -76,6 +80,7 @@ class CounterTest {
         ui.onNodeWithText("Save bill",substring = true).performClick()
         ui.waitUntil(10000) { ui.onAllNodesWithText("Bill #19").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Bill #19").assertExists()
+        preview("receipt")
     }
     @Test fun restrictedStaffCannotSell() {
         start(emptyList())
@@ -166,6 +171,9 @@ class CounterTest {
         start(listOf("orders:create","orders:view","menu:view","customers:view","reports:view",
             "cash:view","purchases:view","settings:manage","staff:view"))
         preview("home")
+        ui.onNodeWithText("Bills").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("#19",substring = true).fetchSemanticsNodes().isNotEmpty() }
+        preview("history")
         ui.onNodeWithText("More").performClick()
         preview("more")
         ui.onNodeWithText("Home").performClick()
@@ -175,5 +183,23 @@ class CounterTest {
         ui.onNodeWithText("Primer").performClick()
         ui.onNodeWithText("Review (1)",substring = true).performClick()
         preview("cart")
+    }
+
+    @Test fun editBasketAndReturnFromPicker() {
+        start(listOf("orders:create","menu:view"))
+        ui.onNodeWithText("New bill").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Primer").performClick()
+        ui.onNodeWithText("Review (1)",substring = true).performClick()
+        ui.onNodeWithContentDescription("Increase quantity").performClick()
+        ui.onNode(hasText("Save bill",substring = true) and hasText("480",substring = true)).assertExists()
+        ui.onNodeWithContentDescription("Decrease quantity").performClick()
+        ui.onNodeWithText("Edit").performClick()
+        ui.onNode(hasSetTextAction()).performTextReplacement("1.5")
+        ui.onNodeWithText("Update item").performClick()
+        ui.onNodeWithText("Add products").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNode(hasText("Save bill",substring = true) and hasText("360",substring = true)).assertExists()
+        Assert.assertEquals(1,menuCalls)
     }
 }
