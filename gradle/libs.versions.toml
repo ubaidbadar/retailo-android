@@ -13,7 +13,8 @@ composeBom = "2026.02.01"
 scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
 credentialsCore = { module = "androidx.credentials:credentials", version = "1.6.0" }
 credentialsPlay = { module = "androidx.credentials:credentials-play-services-auth", version = "1.6.0" }
-googleId = { module = "com.google.android.libraries.identity.googleid:googleid", version = "1.2.1" }
+# 1.2.1 requires newer Kotlin metadata than the compiler bundled with this Android project.
+googleId = { module = "com.google.android.libraries.identity.googleid:googleid", version = "1.1.1" }
 lifecycleCompose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
 materialIcons = { module = "androidx.compose.material:material-icons-core", version = "1.7.8" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version = "4.12.0" }
