@@ -73,7 +73,7 @@ class CounterTest {
     }
     @Test fun cashierCanReviewAndSave() {
         start(listOf("orders:create","orders:view","menu:view"))
-        ui.onNodeWithText("New bill",substring = true).performClick()
+        ui.onNodeWithContentDescription("New bill").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Primer").performClick()
         ui.onNodeWithText("Review (1)",substring = true).performClick()
@@ -85,8 +85,10 @@ class CounterTest {
     @Test fun restrictedStaffCannotSell() {
         start(emptyList())
         ui.onNodeWithText("Paint House").assertExists()
-        ui.onNodeWithText("New bill",substring = true).assertDoesNotExist()
-        ui.onNodeWithText("More").performClick()
+        ui.onNodeWithContentDescription("New bill").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Products").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Bills").assertDoesNotExist()
+        ui.onNodeWithContentDescription("More").performClick()
         ui.onNodeWithText("Store settings").assertDoesNotExist()
         ui.onNodeWithText("Sign out").performScrollTo().performClick()
         ui.onNodeWithText("Cancel").performClick()
@@ -95,7 +97,7 @@ class CounterTest {
 
     @Test fun filterAndDiscardWithoutExtraMenuRequests() {
         start(listOf("orders:create","menu:view"))
-        ui.onNodeWithText("New bill",substring = true).performClick()
+        ui.onNodeWithContentDescription("New bill").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(hasSetTextAction()).performTextInput("Missing")
         ui.onNodeWithText("Primer").assertDoesNotExist()
@@ -131,7 +133,7 @@ class CounterTest {
 
     @Test fun retryAfterLostResponseReusesBillId() {
         start(listOf("orders:create","orders:view","menu:view"),dropped = true)
-        ui.onNodeWithText("New bill",substring = true).performClick()
+        ui.onNodeWithContentDescription("New bill").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Primer").performClick()
         ui.onNodeWithText("Review (1)",substring = true).performClick()
@@ -170,14 +172,19 @@ class CounterTest {
     @Test fun previewStoreScreens() {
         start(listOf("orders:create","orders:view","menu:view","customers:view","reports:view",
             "cash:view","purchases:view","settings:manage","staff:view"))
+        ui.onNodeWithContentDescription("Home").assertIsSelected()
         preview("home")
-        ui.onNodeWithText("Bills").performClick()
+        ui.onNodeWithContentDescription("Products").performClick()
+        ui.onNodeWithContentDescription("Products").assertIsSelected()
+        ui.onNodeWithText("Primer").assertExists()
+        preview("stock")
+        ui.onNodeWithContentDescription("Bills").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("#19",substring = true).fetchSemanticsNodes().isNotEmpty() }
         preview("history")
-        ui.onNodeWithText("More").performClick()
+        ui.onNodeWithContentDescription("More").performClick()
         preview("more")
-        ui.onNodeWithText("Home").performClick()
-        ui.onNodeWithText("New bill",substring = true).performClick()
+        ui.onNodeWithContentDescription("Home").performClick()
+        ui.onNodeWithContentDescription("New bill").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         preview("products")
         ui.onNodeWithText("Primer").performClick()
@@ -187,7 +194,7 @@ class CounterTest {
 
     @Test fun editBasketAndReturnFromPicker() {
         start(listOf("orders:create","menu:view"))
-        ui.onNodeWithText("New bill").performClick()
+        ui.onNodeWithContentDescription("New bill").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Primer").performClick()
         ui.onNodeWithText("Review (1)",substring = true).performClick()

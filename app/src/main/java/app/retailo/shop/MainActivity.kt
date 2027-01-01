@@ -9,7 +9,10 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
@@ -74,16 +77,7 @@ class MainActivity : ComponentActivity() {
         val holder = key(scopeKey) { rememberSaveableStateHolder() }
         BackHandler(stack.size > 1 || busy) { back() }
         Scaffold(Modifier.imePadding(), bottomBar = {
-            if (stack.size == 1 && current.route in listOf("home","orders","more")) {
-                Column(Modifier.navigationBarsPadding()) {
-                    if(current.route in listOf("home","orders") && can("orders:create")) {
-                        Box(Modifier.padding(horizontal = gutter,vertical = 4.dp)) {
-                            Action("+ New bill",branch.id.isNotBlank() && !busy) { go("sale","New bill") }
-                        }
-                    }
-                    Tabs()
-                }
-            }
+            if (stack.size == 1 && tabs.any { it.first == current.route }) Tabs()
         }) { inset ->
             Column(Modifier.padding(inset).fillMaxSize()) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
@@ -170,26 +164,57 @@ private val refreshable = setOf("home","orders","products","customers","cash","p
     }
 }
 
-private val tabs = listOf(Triple("home","Home",Mark.Home),Triple("orders","Bills",Mark.Bills),Triple("more","More",Mark.Grid))
+private val tabs = listOf(
+    Triple("home","Home",Mark.Home),
+    Triple("products","Products",Mark.Box),
+    Triple("orders","Bills",Mark.Bills),
+    Triple("more","More",Mark.Menu)
+)
 
 @Composable private fun Shop.Tabs() {
-    Surface(Modifier.padding(horizontal = gutter,vertical = 8.dp), shape = CircleShape, border = BorderStroke(1.dp,colors.outlineVariant),
-        shadowElevation = 2.dp, color = colors.surface) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(5.dp)) {
-            tabs.forEach { (route,title,icon) ->
-                if (route != "orders" || can("orders:view")) {
-                    val active = page.route == route
-                    val tint = animateColorAsState(if(active) colors.primaryContainer else colors.surface, tween(170),label = "Tab")
-                    val content = if(active) colors.primary else colors.onSurfaceVariant
-                    Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).drawBehind { drawRect(tint.value) }
-                        .semantics { selected = active; role = Role.Tab }.clickable(enabled = !active && !busy) {
-                            go(route, if(route == "home") store.name else title,root = true)
-                        }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(icon,Modifier.size(20.dp),content)
-                        Spacer(Modifier.width(6.dp))
-                        Text(title,color = content,fontSize = 14.sp,fontWeight = if(active) FontWeight.Bold else FontWeight.Medium)
+    val visible = tabs.filter { (route,_,_) ->
+        when(route) {
+            "products" -> can("menu:view")
+            "orders" -> can("orders:view")
+            else -> true
+        }
+    }
+    Row(Modifier.navigationBarsPadding().fillMaxWidth().padding(horizontal = 12.dp,vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(Modifier.weight(1f),shape = CircleShape,shadowElevation = 2.dp,color = colors.surface) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(4.dp)) {
+                // Reserve at least 48 dp for every inactive tab on compact phones.
+                val extra = ((maxWidth / 48.dp) - visible.size).coerceIn(0f,1.2f)
+                val largeText = LocalDensity.current.fontScale > 1.15f
+                val compact = extra < .9f
+                Row(Modifier.fillMaxWidth().selectableGroup(),verticalAlignment = Alignment.CenterVertically) {
+                    visible.forEach { (route,title,icon) ->
+                        val active = page.route == route
+                        val progress by animateFloatAsState(if(active) 1f else 0f,tween(190),label = "Tab width")
+                        val fill by animateColorAsState(if(active) colors.primary else colors.surface,tween(190),label = "Tab fill")
+                        val ink by animateColorAsState(if(active) colors.onPrimary else colors.onSurfaceVariant,tween(190),label = "Tab ink")
+                        Row(Modifier.weight(1f + extra * progress).heightIn(min = 48.dp)
+                            .clip(CircleShape).background(fill)
+                            .selectable(active,enabled = !busy,role = Role.Tab) {
+                                if(!active) go(route,if(route == "home") store.name else title,root = true)
+                            }.semantics { contentDescription = title },
+                            horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
+                            if(!active || !largeText && extra >= .65f) Glyph(icon,Modifier.size(21.dp),ink)
+                            if(active && progress > .8f) {
+                                if(!largeText && extra >= .65f) Spacer(Modifier.width(if(compact) 4.dp else 6.dp))
+                                Text(title,modifier = Modifier.clearAndSetSemantics { },color = ink,fontSize = if(compact) 12.sp else 14.sp,
+                                    fontWeight = FontWeight.SemiBold,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
+            }
+        }
+        if(can("orders:create") && branch.id.isNotBlank()) {
+            FloatingActionButton(onClick = { if(!busy && branch.id.isNotBlank()) go("sale","New bill") },
+                modifier = Modifier.size(56.dp),shape = CircleShape,containerColor = colors.primary,
+                contentColor = colors.onPrimary,elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp)) {
+                Glyph(Mark.Plus,Modifier.size(32.dp),description = "New bill")
             }
         }
     }
