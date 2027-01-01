@@ -14,8 +14,10 @@ import org.junit.*
 class CounterTest {
     @get:Rule val ui = createComposeRule()
 
+    private val cashier = java.util.UUID.randomUUID().toString()
     private val sent = mutableListOf<String>()
     private var menuCalls = 0
+    private var historyRequest = ""
     private fun start(permissions: List<String>, failFirst: Boolean = false, dropped: Boolean = false, expired: Boolean = false, signedIn: Boolean = true) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val fake = object : Api(Vault(app)) {
@@ -32,7 +34,7 @@ class CounterTest {
                     check(body?.s("password") == "sample-password")
                     obj("me" to call("me"))
                 }
-                "me" -> obj("user" to obj("name" to "Test cashier"),"workplace" to obj(
+                "me" -> obj("user" to obj("name" to "Test cashier","id" to cashier),"workplace" to obj(
                     "restaurant" to obj("_id" to "shop", "name" to "Paint House"),
                     "branch" to obj("_id" to "b","name" to "City branch"),
                     "permissions" to JSONArray(permissions)))
@@ -46,10 +48,13 @@ class CounterTest {
                             "sizes" to JSONArray().put(obj("_id" to "s2","price" to 3290,"stock" to 18))))
                         .put(obj("_id" to "p3","name" to "Wall Putty","unit" to "kg",
                             "sizes" to JSONArray().put(obj("_id" to "s3","name" to "Small","price" to 320,"stock" to 0))
-                                .put(obj("_id" to "s4","name" to "Large","price" to 540,"stock" to 12)))))
+                                .put(obj("_id" to "s4","name" to "Large","barcode" to "51234567","price" to 540,"stock" to 12)))))
                 }
-                "orders/history" -> obj("summary" to obj("count" to 1,"sales" to 240),
-                    "orders" to JSONArray().put(call("orders/sale")))
+                "orders/history" -> {
+                    historyRequest = path
+                    obj("summary" to obj("count" to 2,"sales" to 240,"byPayment" to obj("paid" to 1,"khata" to 1)),
+                        "orders" to if("payment=khata" in path) JSONArray() else JSONArray().put(call("orders/sale")))
+                }
                 "orders" -> {
                     check(body?.rows("items")?.single()?.s("qty") == "1")
                     check(body?.s("branchId") == "b")
@@ -116,7 +121,7 @@ class CounterTest {
         ui.onNodeWithText("Cancel").performClick()
         ui.onNodeWithText("View bill").assertExists()
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.onNodeWithText("Confirm").performClick()
+        ui.onNodeWithText("Discard").performClick()
         ui.onNodeWithText("Paint House").assertExists()
         Assert.assertEquals(1,menuCalls)
     }
@@ -170,8 +175,12 @@ class CounterTest {
     // Only this test's synthetic store is captured. Never capture credentials or production data.
     private fun preview(name: String) {
         ui.waitForIdle()
-        val root = if(name == "cart") ui.onNode(isRoot() and hasAnyDescendant(hasText("Basket (1)"))) else ui.onRoot()
-        val bitmap = root.captureToImage().asAndroidBitmap()
+        val bitmap = if(name == "cart" || name == "calendar") {
+            // Compose root capture omits dialogs in separate Android windows.
+            val test = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            test.waitForIdleSync()
+            requireNotNull(test.uiAutomation.takeScreenshot())
+        } else ui.onRoot().captureToImage().asAndroidBitmap()
         val mini = Bitmap.createScaledBitmap(bitmap,360,bitmap.height * 360 / bitmap.width,true)
         val bytes = ByteArrayOutputStream()
         mini.compress(Bitmap.CompressFormat.JPEG,82,bytes)
@@ -201,6 +210,7 @@ class CounterTest {
         ui.onNodeWithTag("lineQuantity").performTextReplacement("1")
         ui.onNodeWithText("Add to bill").performClick()
         ui.onNodeWithText("View bill").performClick()
+        ui.onNodeWithText("Add products").assertIsDisplayed()
         preview("cart")
     }
 
@@ -227,6 +237,7 @@ class CounterTest {
     @Test fun groupedSizesKeepSearchAndFractionalQuantity() {
         start(listOf("orders:create","menu:view"))
         ui.onNodeWithContentDescription("New bill").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("Wall Putty").fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(hasSetTextAction()).performTextInput("Putty")
         ui.onNodeWithText("Wall Putty").assertExists()
         ui.onNodeWithText("Large").performClick()
@@ -237,6 +248,52 @@ class CounterTest {
         ui.onNodeWithText("Add products").performClick()
         ui.onNodeWithText("Putty").assertExists()
         ui.onNodeWithText("Primer").assertDoesNotExist()
+        Assert.assertEquals(1,menuCalls)
+    }
+
+    @Test fun parkedBillRestoresAfterLeavingCounter() {
+        start(listOf("orders:create","menu:view"))
+        ui.onNodeWithContentDescription("New bill").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Primer").performClick()
+        ui.onNodeWithTag("lineQuantity").performTextReplacement("2")
+        ui.onNodeWithText("Add to bill").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Keep draft").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("New bill").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("New bill").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("Resume bill").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Resume bill").performClick()
+        ui.onNode(hasText("Save bill",substring = true) and hasText("480",substring = true)).assertExists()
+        Assert.assertTrue(sent.isEmpty())
+    }
+
+    @Test fun dateAndPaymentFilters() {
+        start(listOf("orders:view","reports:view"))
+        ui.onNodeWithContentDescription("Bills").performClick()
+        ui.onNodeWithContentDescription("Pick dates").performClick()
+        ui.onNodeWithText("Yesterday").assertIsDisplayed()
+        preview("calendar")
+        ui.onNodeWithText("Yesterday").performClick()
+        ui.onNodeWithText("Khata").performClick()
+        ui.onNodeWithText("No bills found").assertExists()
+        val date = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Karachi")).minusDays(1)
+        Assert.assertTrue(historyRequest.contains("from=$date&to=$date"))
+        Assert.assertTrue(historyRequest.contains("payment=khata"))
+        ui.onNodeWithText("All").performClick()
+        ui.onNodeWithText("#19",substring = true).assertExists()
+    }
+
+    @Test fun exactBarcodeAddsOnceAndClearsSearch() {
+        start(listOf("orders:create","menu:view"))
+        ui.onNodeWithContentDescription("New bill").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextInput("51234567")
+        search.performImeAction()
+        ui.onNodeWithText("Primer").assertExists()
+        ui.onNodeWithText("View bill").performClick()
+        ui.onNode(hasText("Save bill",substring = true) and hasText("540",substring = true)).assertExists()
         Assert.assertEquals(1,menuCalls)
     }
 }

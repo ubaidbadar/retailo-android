@@ -112,6 +112,7 @@ class Shop @JvmOverloads constructor(app: Application, val api: Api = Api(Vault(
         runTask {
             withContext(Dispatchers.IO) {
                 try { api.call("auth/sign-out", Obj()) } catch (_: Exception) { /* Local sign-out remains available offline. */ }
+                api.vault.clearDrafts(me.o("user").s("id"))
                 api.clear()
             }
             me = Obj()

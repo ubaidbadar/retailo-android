@@ -46,7 +46,17 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
     var credit by rememberSaveable { mutableStateOf(false) }
     var delivery by rememberSaveable { mutableStateOf(false) }
     var party by rememberSaveable { mutableStateOf("") }
-    val clientId = rememberSaveable { UUID.randomUUID().toString() }
+    var clientId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var draftChecked by rememberSaveable { mutableStateOf(buy) }
+    var draft by remember { mutableStateOf<SaleDraft?>(null) }
+    var leaving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if(!draftChecked) {
+            try { draft = readDraft() }
+            catch(e: Exception) { error = fail(e) }
+            draftChecked = draft == null
+        }
+    }
     val fee = if (delivery || buy) f["fee"].toLongOrNull() ?: 0 else 0
     val taxRate = if (buy) 0.0 else settings.o("taxByPaymentMethod").optDouble(method,0.0)
     val discount = f["discount"].toLongOrNull() ?: 0
@@ -60,16 +70,75 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
             when {
                 !picking -> picking = true
                 lines.isEmpty() -> pop()
-                else -> ask("Discard this basket?") { pop() }
+                buy -> ask("Discard this basket?") { pop() }
+                else -> leaving = true
             }
         }
         if(page == currentVisit) checkoutBack = handler
         onDispose { if(checkoutBack === handler) checkoutBack = null }
     }
     val menuState = remember { MenuSnapshot() }
+    if(leaving) Sheet("Leave this bill?",{ leaving = false }) {
+        Hint("Keep a draft on this device or discard the unsaved bill.")
+        Action("Keep draft",!busy) {
+            val saved = SaleDraft(clientId,lines,party,method,credit,delivery,f.values.toMap())
+            runTask {
+                saveDraft(saved)
+                leaving = false
+                pop()
+            }
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.End) {
+            Link("Cancel") { leaving = false }
+            Link("Discard",true) {
+                runTask { saveDraft(null); leaving = false; pop() }
+            }
+        }
+    }
     val focus = LocalFocusManager.current
     val picker: @Composable (Obj) -> Unit = { menu ->
-            ProductPicker(menu, buy, lines, sum.total, { focus.clearFocus(); picking = false }) { line ->
+            val saved = draft
+            if(!draftChecked && saved != null) {
+                val available = remember(menu,saved) {
+                    menu.rows("items").filterNot { it.optBoolean("hidden") }.associateBy { it.id }
+                }
+                val restored = remember(menu,saved) { saved.items.mapNotNull { line ->
+                    if(line.product.startsWith("quick-")) {
+                        if(can("menu:quick_add") || can("menu:update")) line else null
+                    } else {
+                        val product = available[line.product] ?: return@mapNotNull null
+                        val size = product.rows("sizes").find { it.id == line.size } ?: return@mapNotNull null
+                        line.copy(price = size.s("price"),unit = product.s("unit"),
+                            title = join(product.name,size.s("colour"),size.name,size.s("pack")))
+                    }
+                } }
+                Page {
+                    Panel {
+                        Heading("Unfinished bill")
+                        Hint("${saved.items.size} saved lines. Review current prices and quantities before saving.")
+                        if(restored.size < saved.items.size) Hint("${saved.items.size - restored.size} unavailable lines will be left out.")
+                        Action("Resume bill",restored.isNotEmpty() && !busy) {
+                            clientId = saved.id
+                            lines = restored
+                            party = if(can("customers:view")) saved.customer else ""
+                            method = saved.payment
+                            credit = saved.credit
+                            delivery = saved.delivery
+                            f.values.putAll(saved.fields)
+                            if(!can("orders:discount")) f.values.remove("discount")
+                            draftChecked = true
+                            draft = null
+                            picking = false
+                        }
+                        Link("Discard draft",true) {
+                            ask("Permanently discard this unfinished bill?") {
+                                runTask { saveDraft(null); draftChecked = true; draft = null }
+                            }
+                        }
+                    }
+                }
+            } else if(!draftChecked) Skeleton()
+            else ProductPicker(menu, buy, lines, sum.total, { focus.clearFocus(); picking = false }) { line ->
                 val old = lines.find { it.size == line.size && it.product == line.product }
                 if (old == null) replace(lines + line)
                 else replace(lines.map { if (it == old) it.copy(quantity = (it.quantity.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).plus(line.quantity.toBigDecimal()).toPlainString()) else it })
@@ -95,7 +164,7 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
             itemsIndexed(lines,key = { _, line -> line.product + line.size }) { index,line ->
                 BasketLine(line,buy,editable,
                     change = { next -> replace(lines.toMutableList().apply { set(index,next) }) },
-                    remove = { replace(lines - line) })
+                    remove = { replace(lines - line); if(lines.isEmpty() && !buy) runTask { saveDraft(null) } })
             }
             item {
                 val people = if (buy) "suppliers" else "customers"
@@ -199,7 +268,22 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
-        ProductSearch(search) { search = it }
+        ProductSearch(search,scan = { raw ->
+            val barcode = raw.trim()
+            val matches = if(barcode.isEmpty()) emptyList() else products.flatMap { p ->
+                p.rows("sizes").filter { it.s("barcode") == barcode }.map { p to it }
+            }
+            val hit = matches.singleOrNull()
+            if(hit == null) {
+                category = "All"
+                search = barcode
+            } else {
+                val (p,size) = hit
+                add(Line(p.id,size.id,join(p.name,size.s("colour"),size.name,size.s("pack")),
+                    p.s("unit"),size.s(if(buy) "cost" else "price")))
+                search = ""
+            }
+        }) { search = it }
         if (!buy && (can("menu:quick_add") || can("menu:update"))) {
             var quick by remember { mutableStateOf(false) }
             if(search.isNotBlank() || variants.isEmpty()) Link("+ Quick product") { quick = true }
@@ -258,7 +342,10 @@ private val measuredUnits = setOf("dozen","gallon","litre","kg","ft","m","length
     quantities: Map<Pair<String,String>,String>,pick: (Line) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val photo = p.s("photo")
-    val single = sizes.singleOrNull()
+    val shades = remember(sizes) { sizes.groupBy { it.s("colour") } }
+    var shade by rememberSaveable(sizes) { mutableStateOf("") }
+    val options = shades[shade]?.takeIf { shade.isNotEmpty() } ?: sizes
+    val single = if(shades.size <= 1) options.singleOrNull() else null
     fun select(size: Obj) {
         val label = join(p.name,size.s("colour"),size.name,size.s("pack"))
         pick(Line(p.id,size.id,label,p.s("unit"),size.s(if(buy) "cost" else "price")))
@@ -278,7 +365,13 @@ private val measuredUnits = setOf("dozen","gallon","litre","kg","ft","m","length
             if(single != null) SizePrice(single,buy,quantities[p.id to single.id],Modifier.weight(.8f))
         }
         if(single == null) {
-            val shown = if(expanded) sizes else sizes.take(6)
+            if(shades.size > 1 && shades.keys.none { it.isBlank() }) {
+                Choices(listOf("All colours") + shades.keys,shade.ifEmpty { "All colours" }) {
+                    shade = if(it == "All colours") "" else it
+                    expanded = false
+                }
+            }
+            val shown = if(expanded) options else options.take(6)
             shown.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { size ->
@@ -287,7 +380,7 @@ private val measuredUnits = setOf("dozen","gallon","litre","kg","ft","m","length
                     if(pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-            if(sizes.size > 6) Link(if(expanded) "Show fewer" else "+ ${sizes.size - 6} more sizes") { expanded = !expanded }
+            if(options.size > 6) Link(if(expanded) "Show fewer" else "+ ${options.size - 6} more sizes") { expanded = !expanded }
         }
     }
 }

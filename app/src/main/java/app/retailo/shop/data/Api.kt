@@ -40,6 +40,11 @@ class Vault(context: Context) {
             generateKey()
         }
     }
+    fun clearDrafts(userId: String) {
+        val prefix = "draft/${BuildConfig.API}/$userId/"
+        val matches = prefs.all.keys.filter { it.startsWith(prefix) }
+        prefs.edit { matches.forEach { remove(it) } }
+    }
     fun read(name: String): String? {
         val raw = prefs.getString(name, null) ?: return null
         return runCatching {

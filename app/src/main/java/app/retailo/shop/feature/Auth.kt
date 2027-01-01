@@ -99,6 +99,13 @@ import com.google.android.libraries.identity.googleid.*
                 Hint("New to Retailo?")
                 Link("Create an account") { go("signup","Create account") }
             }
+            Box(Modifier.fillMaxWidth(),contentAlignment = Alignment.Center) {
+                val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                Link("Privacy policy") {
+                    runCatching { uri.openUri("https://retailo.restora.live/privacy") }
+                        .onFailure { error = "Open retailo.restora.live/privacy in your browser." }
+                }
+            }
         }
     }
 }

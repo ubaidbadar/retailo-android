@@ -126,17 +126,29 @@ private data class Metric(val name: String,val value: String,val note: String = 
                 val stats = data.o("stats")
                 Summary(stats)
                 Panel {
-                    Heading("Money in")
+                    Heading("How customers paid")
                     PairRow("Cash",stats.rs("cash"))
                     PairRow("Digital",stats.rs("digital"))
-                    PairRow("On khata",stats.rs("onKhata"))
+                    PairRow("Put on khata",stats.rs("onKhata"))
+                    HorizontalDivider(color = colors.outlineVariant)
+                    PairRow("Khata payments received",stats.rs("khataReceived"))
                 }
                 stats.optJSONObject("profit")?.let { profit ->
                     Panel {
+                        Heading("Profit")
+                        PairRow("Cost of goods",profit.rs("goodsCost"))
                         PairRow("Net profit",profit.rs("net"))
                         HorizontalDivider(color = colors.outlineVariant)
                         PairRow("Gross profit",profit.rs("gross"))
                         PairRow("Expenses",profit.rs("expenses"))
+                    }
+                }
+                if(can("customers:view") && data.rows("slipping").isNotEmpty()) {
+                    Heading("Inactive customers")
+                    data.rows("slipping").take(5).forEach { customer ->
+                        Entry(customer.name,"Last bill ${customer.s("lastOrderAt").take(10)}",initials = true) {
+                            go("customer",customer.name,customer.id)
+                        }
                     }
                 }
                 val best = data.rows("top").take(5)

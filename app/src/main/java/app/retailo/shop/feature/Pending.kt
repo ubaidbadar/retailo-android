@@ -26,6 +26,7 @@ fun Shop.placeBill(body: Obj, total: Long, done: (Obj) -> Unit) = runTask {
     val previous = pending().filterNot { it.s("id") == id }
     val entry = obj("id" to id,"total" to total,"body" to body)
     storePending(previous + entry)
+    saveDraft(null)
     val saved = try {
         api.call("orders",body)
     } catch (e: Failure) {
