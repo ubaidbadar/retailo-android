@@ -23,17 +23,30 @@ import com.google.android.libraries.identity.googleid.*
         google = runCatching { api.call("public/sign-in-providers").s("googleClientId") }.getOrDefault("")
     }
     Page {
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Image(androidx.compose.ui.res.painterResource(R.drawable.retailo),null,Modifier.size(48.dp))
-            Text("Retailo", fontSize = 36.sp, fontWeight = FontWeight.ExtraBold,letterSpacing = (-1).sp)
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(when(mode) {
+                "signup" -> "Create your account"
+                "reset" -> "Choose a new password"
+                "forgot" -> "Reset your password"
+                else -> v.title
+            },fontSize = 29.sp,lineHeight = 35.sp,fontWeight = FontWeight.Bold,letterSpacing = (-.8).sp)
+            Hint(when(mode) {
+                "login" -> "Welcome back to Retailo."
+                "signup" -> "For your whole team. Takes a minute."
+                "forgot" -> "We’ll send a reset code to your email."
+                else -> "Enter the code sent to ${v.arg}."
+            })
         }
-        if (v.arg.isNotBlank()) Hint("Enter the code sent to ${v.arg}")
-        Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (mode == "signup") f.Input("name","Your name")
-            if (v.arg.isEmpty()) f.Input("email","Email address","email")
+            if (v.arg.isEmpty()) f.Input("email","Email","email")
             else f.Input("otp","Email code")
             if (mode !in listOf("forgot","verify")) Field(if (mode == "reset") "New password" else "Password", password,kind = "password") { password = it }
+            if(mode == "login") Box(Modifier.fillMaxWidth(),contentAlignment = Alignment.CenterEnd) {
+                Link("Forgot password?") { go("forgot","Send reset code") }
+            }
+            if(mode == "signup") Hint("Use at least 8 characters for your password.")
             Action(v.title, !busy) {
                 runTask {
                     val email = v.arg.ifBlank { f["email"].trim() }
@@ -65,7 +78,7 @@ import com.google.android.libraries.identity.googleid.*
                     }
                 }
             }
-            if (mode == "login") Link("Forgot password?") { go("forgot","Send reset code") }
+
         }
         if (mode == "login") {
             if (google.isNotBlank()) OutlinedButton(onClick = {
@@ -81,8 +94,11 @@ import com.google.android.libraries.identity.googleid.*
                     val token = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
                     enter(api.call("auth/sign-in/social", obj("provider" to "google","idToken" to obj("token" to token))))
                 }
-            }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Continue with Google") }
-            Link("Create an account") { go("signup","Create account") }
+            }, shape = control,modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Continue with Google") }
+            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.Center) {
+                Hint("New to Retailo?")
+                Link("Create an account") { go("signup","Create account") }
+            }
         }
     }
 }

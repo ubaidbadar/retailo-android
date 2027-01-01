@@ -1,6 +1,12 @@
 package app.retailo.shop
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.ContentScale
+import java.math.BigDecimal
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,7 +48,18 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
     val editable = buy || can("orders:discount") && settings.o("orderActions").optBoolean("customPrices",true)
     val paid = if (buy || credit) f["paid"].toLongOrNull() ?: 0 else sum.total
     val path = if (buy) "purchases" else "orders"
-    androidx.activity.compose.BackHandler(!busy && picking && lines.isNotEmpty()) { picking = false }
+    val currentVisit = LocalVisit.current
+    DisposableEffect(currentVisit,picking,lines.isEmpty()) {
+        val handler = {
+            when {
+                picking && lines.isNotEmpty() -> picking = false
+                lines.isEmpty() -> pop()
+                else -> ask("Discard this basket?") { pop() }
+            }
+        }
+        if(page == currentVisit) checkoutBack = handler
+        onDispose { if(checkoutBack === handler) checkoutBack = null }
+    }
     val menuState = remember { MenuSnapshot() }
     if (picking) {
         val picker: @Composable (Obj) -> Unit = { menu ->
@@ -52,26 +69,23 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                 else replace(lines.map { if (it == old) it.copy(quantity = (it.quantity.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).plus(java.math.BigDecimal.ONE).toPlainString()) else it })
             }
         }
-        Load("menu",menuState,picker)
+        Load("menu",menuState,content = picker)
         return
     }
     Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
         LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(gap)) {
-            item { Link("+ Add products") { picking = true } }
-            itemsIndexed(lines,key = { _, line -> line.product + line.size }) { index,line ->
-                Panel {
-                    PairRow(line.title,money(line.amount))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp),verticalAlignment = Alignment.CenterVertically) {
-                        Field("Qty (${line.unit})",line.quantity,Modifier.weight(1f),"number") { q ->
-                            replace(lines.toMutableList().apply { set(index,line.copy(quantity = q)) })
-                        }
-                        if (editable) Field(if(buy) "Cost" else "Price",line.price,Modifier.weight(1f),"number") { price ->
-                            replace(lines.toMutableList().apply { set(index,line.copy(price = price)) })
-                        } else Text(money(line.price.toDoubleOrNull() ?: 0))
-                        Link("Remove",true) { replace(lines - line) }
-                    }
-                    if (!line.valid()) Text("Check unit, quantity and rate.",color = colors.error)
+            item {
+                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                    Heading("Basket (${lines.size})")
+                    Spacer(Modifier.weight(1f))
+                    Link("+ Add products") { picking = true }
                 }
+                if(lines.isEmpty()) Empty(Mark.Cart,"Your basket is empty","Add a product to continue.")
+            }
+            itemsIndexed(lines,key = { _, line -> line.product + line.size }) { index,line ->
+                BasketLine(line,buy,editable,
+                    change = { next -> replace(lines.toMutableList().apply { set(index,next) }) },
+                    remove = { replace(lines - line) })
             }
             item {
                 val people = if (buy) "suppliers" else "customers"
@@ -92,12 +106,18 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                     }
                     if (buy || can("orders:discount")) f.Input("discount","Discount (Rs)","number")
                     if (buy || delivery) f.Input("fee",if(buy) "Additional cost" else "Delivery fee","number")
+                }
+                Spacer(Modifier.height(gap))
+                Panel {
                     Heading("Payment")
-                    Choices(methods,method) { method = it }
+                    Choices(methods,method,wrap = true) { method = it }
                     if (!buy) Choices(listOf("Paid","Khata"),if(credit) "Khata" else "Paid") { credit = it == "Khata" }
                     if (credit || buy && can("purchases:pay")) f.Input("paid","Paid now","number")
                     if (buy) f.Input("note","Note")
+                    HorizontalDivider(color = colors.outlineVariant)
                     PairRow("Subtotal",money(sum.subtotal))
+                    if(sum.discount > 0) PairRow("Discount","− "+money(sum.discount))
+                    if(fee > 0) PairRow(if(buy) "Additional cost" else "Delivery fee",money(fee))
                     if (!buy) PairRow("Tax ($taxRate%)",money(sum.tax))
                     PairRow("Total",money(sum.total))
                     if (buy || credit) PairRow("Balance",money(sum.total-paid))
@@ -144,13 +164,21 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
     val categories = remember(menu) { menu.rows("categories") }
     val selectedId = remember(categories,category) { categories.find { it.name == category }?.id }
     val quantities = remember(lines) { lines.associate { (it.product to it.size) to it.quantity } }
-    val products = remember(menu, buy, search, category) { menu.rows("items").filter { p -> (buy || !p.optBoolean("hidden")) && p.matchesProduct(search) &&
-        (category == "All" || p.s("categoryId") == selectedId) } }
+    val variants = remember(menu,buy,search,category) {
+        menu.rows("items").asSequence()
+            .filter { (buy || !it.optBoolean("hidden")) && (category == "All" || it.s("categoryId") == selectedId) }
+            .flatMap { p ->
+                val all = join(p.name,p.s("brand"),p.s("description")).contains(search,true)
+                p.rows("sizes").asSequence().filter { size ->
+                    all || join(size.name,size.s("barcode"),size.s("code"),size.s("colour")).contains(search,true)
+                }.map { p to it }
+            }.toList()
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
         ProductSearch(search) { search = it }
         if (!buy && (can("menu:quick_add") || can("menu:update"))) {
             var quick by remember { mutableStateOf(false) }
-            if(search.isNotBlank() || products.isEmpty()) Link("+ Quick product") { quick = true }
+            if(search.isNotBlank() || variants.isEmpty()) Link("+ Quick product") { quick = true }
             if(quick) {
                 var name by remember { mutableStateOf(search) }
                 var rate by remember { mutableStateOf("") }
@@ -168,25 +196,101 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                 }
             }
         }
-        Choices(listOf("All") + categories.map { it.name },category) { category = it }
-        LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (products.isEmpty()) item { Hint("No matching products. Add stock in Products.") }
-            items(products,key = { it.id }) { p ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    p.rows("sizes").forEach { size ->
-                        val title = join(p.name,size.name)
-                        val price = size.s(if(buy) "cost" else "price")
-                        val qty = quantities[p.id to size.id]
-                        Entry(title,join(p.s("brand"),"${size.s("stock")} ${p.s("unit")}",qty?.let { "Basket × $it" }.orEmpty()),
-                            if(price.isBlank()) "Add" else money(price.toDoubleOrNull() ?: 0),p.s("photo")) {
-                            add(Line(p.id,size.id,title,p.s("unit"),price))
+        if(categories.isNotEmpty()) Choices(listOf("All") + categories.map { it.name },category) { category = it }
+        else Spacer(Modifier.height(12.dp))
+        key(search,category) {
+            LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if(variants.isEmpty()) item { Empty(Mark.Search,"No matching products","Try another name or barcode.") }
+                items(variants,key = { (p,size) -> p.id + "/" + size.id }) { (p,size) ->
+                    val price = size.s(if(buy) "cost" else "price")
+                    val title = join(p.name,size.name)
+                    val qty = quantities[p.id to size.id]
+                    val photo = p.s("photo")
+                    Surface(onClick = { add(Line(p.id,size.id,title,p.s("unit"),price)) },
+                        shape = rounded, color = colors.surface,
+                        border = BorderStroke(1.dp,if(qty == null) colors.outlineVariant else colors.primary)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if(photo.isBlank()) Tile(Mark.Box)
+                            else coil.compose.AsyncImage(if(photo.startsWith("/")) BuildConfig.API + photo else photo,
+                                null,Modifier.size(44.dp).clip(control),contentScale = ContentScale.Crop)
+                            Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(title,style = MaterialTheme.typography.titleSmall,maxLines = 2,overflow = TextOverflow.Ellipsis)
+                                val stock = size.optDouble("stock",0.0)
+                                val stockLabel = when {
+                                    !size.has("stock") -> p.s("unit")
+                                    stock <= 0 -> "Out of stock"
+                                    else -> "${size.s("stock")} ${p.s("unit")}"
+                                }
+                                Text(join(p.s("brand"),stockLabel),style = MaterialTheme.typography.bodyMedium,
+                                    color = if(size.has("stock") && stock <= 0) colors.error else colors.onSurfaceVariant)
+                            }
+                            Text(if(price.isBlank()) (if(buy) "Set cost" else "No price") else money(price.toDoubleOrNull() ?: 0),
+                                style = MaterialTheme.typography.titleSmall)
+                            Box(Modifier.heightIn(min = 32.dp).widthIn(min = 32.dp).background(
+                                if(qty == null) colors.primaryContainer else colors.primary,control),contentAlignment = Alignment.Center) {
+                                if(qty == null) Glyph(Mark.Plus,Modifier.size(18.dp),colors.primary)
+                                else Text("×$qty",Modifier.padding(horizontal = 5.dp),color = colors.onPrimary,fontSize = 13.sp)
+                            }
                         }
                     }
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
-        Action("Review (${lines.size})   ·   ${money(amount)}",lines.isNotEmpty(),review)
+        if(lines.isEmpty()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp,Alignment.CenterHorizontally)) {
+                Glyph(Mark.Cart,tint = colors.onSurfaceVariant)
+                Hint("Tap a product to add it")
+            }
+        } else Action("Review (${lines.size})   ·   ${money(amount)}",click = review)
         Spacer(Modifier.height(10.dp))
+    }
+}
+
+
+@Composable private fun BasketLine(line: Line,buy: Boolean,editable: Boolean,change: (Line) -> Unit,remove: () -> Unit) {
+    var edit by remember { mutableStateOf(false) }
+    val quantity = line.quantity.toBigDecimalOrNull() ?: BigDecimal.ZERO
+    fun adjust(delta: Int) = change(line.copy(quantity = quantity.add(delta.toBigDecimal()).stripTrailingZeros().toPlainString()))
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(line.title,style = MaterialTheme.typography.titleSmall)
+                Hint("${money(line.price.toDoubleOrNull() ?: 0)} / ${line.unit}")
+            }
+            Text(money(line.amount),style = MaterialTheme.typography.titleMedium)
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.background(colors.background,control),verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ adjust(-1) },enabled = quantity > BigDecimal.ONE) {
+                    Glyph(Mark.Minus,Modifier.size(18.dp),description = "Decrease quantity")
+                }
+                TextButton({ edit = true },contentPadding = PaddingValues(0.dp),modifier = Modifier.widthIn(min = 42.dp)) {
+                    Text(line.quantity,fontWeight = FontWeight.Bold)
+                }
+                IconButton({ adjust(1) },enabled = quantity <= BigDecimal("999999")) {
+                    Glyph(Mark.Plus,Modifier.size(18.dp),description = "Increase quantity")
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Link("Edit") { edit = true }
+            IconButton(remove) { Glyph(Mark.Trash,Modifier.size(20.dp),colors.error,"Remove ${line.title}") }
+        }
+        if(!line.valid() || !buy && line.price.toDoubleOrNull() == 0.0)
+            Text(if(buy) "Enter the unit cost." else "Check quantity and price.",color = colors.error)
+    }
+    if(edit) {
+        var qty by remember { mutableStateOf(line.quantity) }
+        var rate by remember { mutableStateOf(line.price) }
+        val next = line.copy(quantity = qty,price = rate)
+        Sheet(line.title,{ edit = false }) {
+            Field("Quantity (${line.unit})",qty,kind = "number") { qty = it }
+            if(editable) Field(if(buy) "Unit cost" else "Unit price",rate,kind = "number") { rate = it }
+            val valid = next.valid() && (buy || rate.toDouble() > 0)
+            if(valid) PairRow("Line total",money(next.amount)) else Hint("Check the unit, quantity and price.")
+            Action("Update item",valid) { change(next); edit = false }
+        }
     }
 }

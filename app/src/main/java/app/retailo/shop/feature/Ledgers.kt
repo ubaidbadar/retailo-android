@@ -29,18 +29,20 @@ import android.net.Uri
             var q by rememberSaveable { mutableStateOf("") }
             var filter by rememberSaveable { mutableStateOf(if(v.route == "khata") "khata" else "all") }
             Column(Modifier.padding(horizontal = gutter)) {
-                Field("Find by name or phone",q) { q = it }
+                Field("Find by name or phone",q,kind = "search") { q = it }
                 if (!supplier) Choices(listOf("all","khata","vip","inactive"),filter) { filter = it }
-                if (edit) Link("+ New ${title.lowercase()}") { go(title.lowercase()+"Edit","New ${title.lowercase()}") }
-                if(!supplier && can("customers:import")) Link("Import CSV") { go("importCustomers","Import customers") }
+                FlowRow {
+                    if (edit) Link("+ New ${title.lowercase()}") { go(title.lowercase()+"Edit","New ${title.lowercase()}") }
+                    if(!supplier && can("customers:import")) Link("Import CSV") { go("importCustomers","Import customers") }
+                }
                 var term by remember { mutableStateOf(q) }
                 LaunchedEffect(q) { delay(300); term = q }
                 Load(if (supplier) path else "customers?segment=$filter&q=${term.url()}") { result ->
                     val people = result.rows().filter { !supplier || join(it.name,it.s("phone")).contains(q,true) }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if(people.isEmpty()) item { Hint("No matches yet.") }
+                        if(people.isEmpty()) item { Empty(Mark.People,if(q.isBlank()) "No contacts here yet" else "No matching contacts") }
                         items(people,key = { it.id }) { row ->
-                            Entry(row.name,row.s("phone"),row.rs(balance)) { go(title.lowercase(),row.name,row.id) }
+                            Entry(row.name,row.s("phone"),row.rs(balance),initials = true) { go(title.lowercase(),row.name,row.id) }
                         }
                     }
                 }
@@ -82,7 +84,7 @@ import android.net.Uri
                     Hint(join(phone,person.s("area"),person.s("notes")))
                 }
                 if (pay) Action(if(supplier) "Pay supplier" else "Record payment") { go(v.route+"Pay",person.name,v.arg) }
-                Row {
+                FlowRow {
                     if (edit) Link("Edit") { go(v.route+"Edit","Edit ${title.lowercase()}",v.arg) }
                     if(phone.isNotBlank()) Link("Call") {
                         runCatching { context.startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",phone,null))) }
@@ -137,7 +139,7 @@ import android.net.Uri
             Choices(if(cash) listOf("expense","in","out") else listOf("payment","adjustment"),type) { type = it }
             if(type == "adjustment") Hint("Positive increases the balance. Negative reduces it.")
             f.Input("amount","Amount in rupees","number")
-            Choices(methods,method) { method = it }
+            Choices(methods,method,wrap = true) { method = it }
             f.Input("note","Note")
         }
         val amount = f["amount"].toLongOrNull() ?: 0L

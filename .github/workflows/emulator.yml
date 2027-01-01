@@ -28,7 +28,29 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: bash gradlew connectedDebugAndroidTest --console=plain
+          script: |
+            bash gradlew connectedDebugAndroidTest --console=plain
+            adb logcat -d -v raw RetailoPreview:I '*:S' > previews.log
+      - name: Collect fixture previews
+        shell: python
+        run: |
+          import base64, pathlib, re
+          frames = {}
+          for line in pathlib.Path("previews.log").read_text().splitlines():
+              if re.fullmatch(r"[a-z]+:[0-9]+:[A-Za-z0-9+/=]+",line):
+                  name,i,data = line.split(":")
+                  frames.setdefault(name,{})[int(i)] = data
+          folder = pathlib.Path("previews")
+          folder.mkdir(exist_ok=True)
+          for name, chunks in frames.items():
+              data = "".join(chunks[i] for i in sorted(chunks))
+              (folder / (name+".jpg")).write_bytes(base64.b64decode(data))
+              for i in range(0,len(data),4000):
+                  print("FRAME_"+name+" "+data[i:i+4000])
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: store-previews
+          path: previews/*.jpg
       - name: Check executed test cases
         if: always()
         shell: python

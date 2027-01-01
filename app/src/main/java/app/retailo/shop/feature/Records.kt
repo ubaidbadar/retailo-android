@@ -18,8 +18,8 @@ import org.json.JSONArray
     var term by rememberSaveable { mutableStateOf("") }
     var search by remember { mutableStateOf(term) }
     LaunchedEffect(term) { delay(300); search = term }
-    Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
-        if (v.arg.isEmpty() && can(if(buy) "purchases:manage" else "orders:create"))
+    Column(Modifier.fillMaxSize().padding(horizontal = gutter),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if ((buy || stack.size > 1) && v.arg.isEmpty() && can(if(buy) "purchases:manage" else "orders:create"))
             Action(if(buy) "+ New purchase" else "+ New bill",branch.id.isNotBlank()) {
                 if(buy) go("buy","New purchase") else go("sale","New bill")
             }
@@ -27,7 +27,7 @@ import org.json.JSONArray
             buy -> History("purchases?supplierId=${v.arg}","purchases")
             v.arg.isNotBlank() -> History("orders?customerId=${v.arg}&allDates=true","rows")
             else -> {
-                Field("Bill number or customer",term) { term = it }
+                Field("Bill number or customer",term,kind = "search") { term = it }
                 Range { dates -> History("orders/history?$dates&q=${search.url()}","orders") }
             }
         }
@@ -43,14 +43,16 @@ import org.json.JSONArray
         key(cursor) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
                 if (result.has("summary")) item {
-                    Panel(true) { PairRow("${result.o("summary").s("count")} bills",result.o("summary").rs("sales")) }
+                    val summary = result.o("summary")
+                    val count = summary.optInt("count")
+                    Panel(true) { PairRow(if(count == 1) "1 bill" else "$count bills",summary.rs("sales")) }
                 }
-                if(rows.isEmpty()) item { Hint("No records found.") }
+                if(rows.isEmpty()) item { Empty(if(buy) Mark.Truck else Mark.Bills,if(buy) "No purchases yet" else "No bills found") }
                 items(rows,key = { it.id }) { record ->
                     val name = if(buy) record.s("supplierName") else record.o("customer").name
                     val title = join("#" + record.s(if(buy) "number" else "dailyToken"),name)
-                    val status = if(record.s("cancelledAt").isNotBlank()) "Cancelled" else join(record.s("status"),record.s("paymentStatus"))
-                    Entry(title,join(record.s("dayKey").ifBlank { record.s("createdAt").take(10) },status),record.rs("total")) {
+                    val status = if(record.s("cancelledAt").isNotBlank()) "Cancelled" else join(record.s("status").label(),record.s("paymentStatus").label())
+                    Entry(title,join(record.s("dayKey").ifBlank { record.s("createdAt").take(10) },status),record.rs("total"),mark = if(buy) Mark.Truck else Mark.Bills) {
                         go(if(buy) "purchase" else "bill",title,record.id)
                     }
                 }
@@ -71,7 +73,9 @@ import org.json.JSONArray
     val context = LocalContext.current
     Load(path) { record ->
         val cancelled = record.s("status") == "cancelled" || record.s("cancelledAt").isNotBlank()
-        val receipt = buildList {
+        val amounts = listOf("subtotal","discount","tax","deliveryFee","extra","total","paid","returnedTotal")
+            .filter { record.has(it) }
+        val header = buildList {
             add(store.name)
             add(if (buy) "Purchase #${record.s("number")}" else "Bill #${record.s("dailyToken")}")
             if(!buy) {
@@ -82,21 +86,49 @@ import org.json.JSONArray
             }
             add(join(record.s("dayKey"),record.s("supplierName"),record.o("customer").name))
             if (cancelled) add("CANCELLED")
+        }.filter { it.isNotBlank() }
+        val payments = buildList {
+            add(join(record.s("paymentStatus").label(),record.s("paymentMethod").label(),record.s("method").label()))
+            record.rows("payments").forEach { add(join(it.s("method").label(),it.rs("amount"))) }
+            if (!buy) add(settings.o("receipt").s("footer"))
+        }.filter { it.isNotBlank() }
+        val receipt = buildList {
+            addAll(header)
             record.rows("items").forEach { line ->
                 add(join(line.name,line.s("sizeName")))
                 add("${line.s("qty")} ${line.s("unit")} × ${line.rs(if (buy) "cost" else "price")}")
             }
-            for (key in listOf("subtotal","discount","tax","deliveryFee","extra","total","paid","returnedTotal"))
-                if(record.has(key)) add("${key.label()}   ${record.rs(key)}")
-            add(join(record.s("paymentStatus"),record.s("paymentMethod"),record.s("method")))
-            record.rows("payments").forEach { add(join(it.s("method"),it.rs("amount"))) }
-            if (!buy) add(settings.o("receipt").s("footer"))
-        }.filter { it.isNotBlank() }
+            for (key in amounts) add("${key.label()}   ${record.rs(key)}")
+            addAll(payments)
+        }
         Page {
             Panel {
-                receipt.forEachIndexed { i,line -> if (i < 2 || line.startsWith("Total")) Heading(line) else Text(line) }
+                Column(Modifier.fillMaxWidth(),horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Tile(if(buy) Mark.Truck else Mark.Bills)
+                    Heading(header.first())
+                    header.drop(1).forEach { if(it == "CANCELLED") Text(it,color = colors.error) else Hint(it) }
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+                record.rows("items").forEach { line ->
+                    Column {
+                        Text(join(line.name,line.s("sizeName")),style = MaterialTheme.typography.titleSmall)
+                        Hint("${line.s("qty")} ${line.s("unit")} × ${line.rs(if (buy) "cost" else "price")}")
+                    }
+                }
+                amounts.forEach { key ->
+                    if(key == "total") {
+                        HorizontalDivider(color = colors.outlineVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Heading("Total")
+                            Spacer(Modifier.weight(1f))
+                            Text(record.rs(key),style = MaterialTheme.typography.titleLarge,color = colors.primary)
+                        }
+                    } else if(key == "paid" || record.optDouble(key,0.0) != 0.0) PairRow(key.label(),record.rs(key))
+                }
+                payments.forEach { Hint(it) }
             }
-            Row {
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
                 Link("Share receipt") { context.share(receipt.joinToString("\n")) }
                 Link("Print / PDF") { context.printReceipt(receipt) }
             }
@@ -127,7 +159,7 @@ import org.json.JSONArray
             }
         }
         Heading("Refund to")
-        Choices(if(bill.s("customerId").isBlank()) methods else methods + "khata",method) { method = it }
+        Choices(if(bill.s("customerId").isBlank()) methods else methods + "khata",method,wrap = true) { method = it }
         Choices(listOf("Restock","Damaged"),if(restock) "Restock" else "Damaged") { restock = it == "Restock" }
         f.Input("note","Note")
         Action("Review return") {

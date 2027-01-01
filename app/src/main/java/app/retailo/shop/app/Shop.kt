@@ -43,8 +43,10 @@ class Shop @JvmOverloads constructor(app: Application, val api: Api = Api(Vault(
             stack = stack.dropLast(1)
         }
     }
+    var checkoutBack: (() -> Unit)? = null
     fun back() {
         if (busy) return
+        if(page.route in listOf("sale","buy")) checkoutBack?.let { it(); return }
         if (page.route in listOf("sale", "buy", "productEdit"))
             ask("Discard unsaved changes?") { pop() }
         else pop()
