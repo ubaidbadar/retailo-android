@@ -24,6 +24,7 @@ class CounterTest {
             override suspend fun call(path: String, body: Obj?, method: String): Obj = when(path.substringBefore("?")) {
                 "dashboard" -> obj("stats" to obj("sales" to 42850,"orderCount" to 34,"cash" to 25000,"digital" to 12850,
                     "onKhata" to 5000,"khataCustomers" to 8,"khataTotal" to 14600,"lowStock" to 4,
+                    "stockValue" to 178000,"supplierTotal" to 46200,"newCustomers" to 6,"cancelledCount" to 2,
                     "profit" to obj("gross" to 12200,"expenses" to 1450,"net" to 10750)),
                     "top" to JSONArray().put(obj("name" to "Primer","qty" to 15,"sales" to 3600)))
                 "auth/sign-in/email" -> {
@@ -44,7 +45,8 @@ class CounterTest {
                         .put(obj("_id" to "p2","name" to "Silk Emulsion","brand" to "Royal","unit" to "gallon",
                             "sizes" to JSONArray().put(obj("_id" to "s2","price" to 3290,"stock" to 18))))
                         .put(obj("_id" to "p3","name" to "Wall Putty","unit" to "kg",
-                            "sizes" to JSONArray().put(obj("_id" to "s3","price" to 320,"stock" to 0)))))
+                            "sizes" to JSONArray().put(obj("_id" to "s3","name" to "Small","price" to 320,"stock" to 0))
+                                .put(obj("_id" to "s4","name" to "Large","price" to 540,"stock" to 12)))))
                 }
                 "orders/history" -> obj("summary" to obj("count" to 1,"sales" to 240),
                     "orders" to JSONArray().put(call("orders/sale")))
@@ -76,7 +78,9 @@ class CounterTest {
         ui.onNodeWithContentDescription("New bill").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Primer").performClick()
-        ui.onNodeWithText("Review (1)",substring = true).performClick()
+        ui.onNodeWithTag("lineQuantity").performTextReplacement("1")
+        ui.onNodeWithText("Add to bill").performClick()
+        ui.onNodeWithText("View bill").performClick()
         ui.onNodeWithText("Save bill",substring = true).performClick()
         ui.waitUntil(10000) { ui.onAllNodesWithText("Bill #19").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Bill #19").assertExists()
@@ -104,10 +108,13 @@ class CounterTest {
         ui.onNode(hasSetTextAction()).performTextClearance()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Primer").performClick()
-        ui.onNodeWithText("Review (1)",substring = true).performClick()
+        ui.onNodeWithTag("lineQuantity").performTextReplacement("1")
+        ui.onNodeWithText("Add to bill").performClick()
+        ui.onNodeWithText("View bill").performClick()
+        ui.onNodeWithText("Add products").performClick()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Cancel").performClick()
-        ui.onNodeWithText("Save bill",substring = true).assertExists()
+        ui.onNodeWithText("View bill").assertExists()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Confirm").performClick()
         ui.onNodeWithText("Paint House").assertExists()
@@ -136,7 +143,9 @@ class CounterTest {
         ui.onNodeWithContentDescription("New bill").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Primer").performClick()
-        ui.onNodeWithText("Review (1)",substring = true).performClick()
+        ui.onNodeWithTag("lineQuantity").performTextReplacement("1")
+        ui.onNodeWithText("Add to bill").performClick()
+        ui.onNodeWithText("View bill").performClick()
         ui.onNodeWithText("Save bill",substring = true).performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Check and sync").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Check and sync").performScrollTo().performClick()
@@ -161,7 +170,8 @@ class CounterTest {
     // Only this test's synthetic store is captured. Never capture credentials or production data.
     private fun preview(name: String) {
         ui.waitForIdle()
-        val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
+        val root = if(name == "cart") ui.onNode(isRoot() and hasAnyDescendant(hasText("Basket (1)"))) else ui.onRoot()
+        val bitmap = root.captureToImage().asAndroidBitmap()
         val mini = Bitmap.createScaledBitmap(bitmap,360,bitmap.height * 360 / bitmap.width,true)
         val bytes = ByteArrayOutputStream()
         mini.compress(Bitmap.CompressFormat.JPEG,82,bytes)
@@ -188,7 +198,9 @@ class CounterTest {
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         preview("products")
         ui.onNodeWithText("Primer").performClick()
-        ui.onNodeWithText("Review (1)",substring = true).performClick()
+        ui.onNodeWithTag("lineQuantity").performTextReplacement("1")
+        ui.onNodeWithText("Add to bill").performClick()
+        ui.onNodeWithText("View bill").performClick()
         preview("cart")
     }
 
@@ -197,16 +209,34 @@ class CounterTest {
         ui.onNodeWithContentDescription("New bill").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Primer").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Primer").performClick()
-        ui.onNodeWithText("Review (1)",substring = true).performClick()
+        ui.onNodeWithTag("lineQuantity").performTextReplacement("1")
+        ui.onNodeWithText("Add to bill").performClick()
+        ui.onNodeWithText("View bill").performClick()
         ui.onNodeWithContentDescription("Increase quantity").performClick()
         ui.onNode(hasText("Save bill",substring = true) and hasText("480",substring = true)).assertExists()
         ui.onNodeWithContentDescription("Decrease quantity").performClick()
         ui.onNodeWithText("Edit").performClick()
-        ui.onNode(hasSetTextAction()).performTextReplacement("1.5")
+        ui.onNodeWithTag("lineQuantity").performTextReplacement("1.5")
         ui.onNodeWithText("Update item").performClick()
         ui.onNodeWithText("Add products").performClick()
-        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("View bill").performClick()
         ui.onNode(hasText("Save bill",substring = true) and hasText("360",substring = true)).assertExists()
+        Assert.assertEquals(1,menuCalls)
+    }
+
+    @Test fun groupedSizesKeepSearchAndFractionalQuantity() {
+        start(listOf("orders:create","menu:view"))
+        ui.onNodeWithContentDescription("New bill").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("Putty")
+        ui.onNodeWithText("Wall Putty").assertExists()
+        ui.onNodeWithText("Large").performClick()
+        ui.onNodeWithTag("lineQuantity").performTextReplacement("1.5")
+        ui.onNodeWithText("Add to bill").performClick()
+        ui.onNodeWithText("View bill").performClick()
+        ui.onNode(hasText("Save bill",substring = true) and hasText("810",substring = true)).assertExists()
+        ui.onNodeWithText("Add products").performClick()
+        ui.onNodeWithText("Putty").assertExists()
+        ui.onNodeWithText("Primer").assertDoesNotExist()
         Assert.assertEquals(1,menuCalls)
     }
 }
