@@ -7,6 +7,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.*
@@ -43,11 +45,12 @@ private const val DAY_MS = 86_400_000L
         }
     }
     if(open) {
-        val state = rememberDateRangePickerState(first.toEpochDay()*DAY_MS,last.toEpochDay()*DAY_MS,
-            initialDisplayedMonthMillis = first.toEpochDay()*DAY_MS,
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today.toEpochDay()*DAY_MS
-            })
+        var monthDay by rememberSaveable { mutableLongStateOf(first.withDayOfMonth(1).toEpochDay()) }
+        var rangeStart by rememberSaveable { mutableLongStateOf(first.toEpochDay()) }
+        var rangeEnd by rememberSaveable { mutableStateOf<Long?>(last.toEpochDay()) }
+        val month = LocalDate.ofEpochDay(monthDay)
+        val from = LocalDate.ofEpochDay(rangeStart)
+        val to = rangeEnd?.let { LocalDate.ofEpochDay(it) }
         ModalBottomSheet(onDismissRequest = { open = false },containerColor = colors.surface,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().heightIn(max = 570.dp)) {
@@ -56,21 +59,72 @@ private const val DAY_MS = 86_400_000L
                     Spacer(Modifier.weight(1f))
                     Link("Cancel") { open = false }
                 }
-                Box(Modifier.padding(horizontal = 8.dp)) {
-                    Choices(presets.keys.toList(),selected,wrap = true) { selected = it; open = false }
+                Column(Modifier.weight(1f,fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        presets.keys.forEach { name ->
+                            Box(Modifier.weight(if(name == "Yesterday") 1.4f else 1f).clip(control)
+                                .background(if(selected == name && from == first && to == last) colors.primaryContainer else colors.surface)
+                                .clickable { selected = name; open = false }.heightIn(min = 44.dp),
+                                contentAlignment = Alignment.Center) {
+                                Text(name,style = MaterialTheme.typography.labelMedium,color = colors.primary)
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                        IconButton({ monthDay = month.minusMonths(1).toEpochDay() },enabled = month.year > 1900 || month.monthValue > 1) {
+                            Glyph(Mark.Previous,description = "Previous month")
+                        }
+                        Text(month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy",java.util.Locale.ENGLISH)),
+                            Modifier.weight(1f),style = MaterialTheme.typography.titleSmall,textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        IconButton({ monthDay = month.plusMonths(1).toEpochDay() },enabled = month.plusMonths(1) <= today) {
+                            Glyph(Mark.Next,description = "Next month")
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        listOf("Su","Mo","Tu","We","Th","Fr","Sa").forEach {
+                            Text(it,Modifier.weight(1f).padding(vertical = 6.dp),style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                    val offset = month.dayOfWeek.value % 7
+                    repeat((month.lengthOfMonth()+offset+6)/7) { week ->
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(7) { col ->
+                                val day = week*7 + col - offset + 1
+                                if(day !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f))
+                                else {
+                                    val date = month.withDayOfMonth(day)
+                                    val edge = date == from || date == to
+                                    val between = to != null && date > from && date < to
+                                    val bg = when {
+                                        edge -> colors.primary
+                                        between -> colors.primaryContainer
+                                        else -> colors.surface
+                                    }
+                                    Box(Modifier.weight(1f).heightIn(min = 42.dp).clip(control).background(bg)
+                                        .semantics { contentDescription = date.format(format) }
+                                        .selectable(selected = edge || between,enabled = date <= today) {
+                                            if(to != null || date < from) {
+                                                rangeStart = date.toEpochDay()
+                                                rangeEnd = null
+                                            } else rangeEnd = date.toEpochDay()
+                                        },contentAlignment = Alignment.Center) {
+                                        Text(day.toString(),color = when {
+                                            edge -> colors.onPrimary
+                                            date > today -> colors.onSurface.copy(alpha = .36f)
+                                            else -> colors.onSurface
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                DateRangePicker(state,modifier = Modifier.weight(1f),title = null,headline = null,
-                    colors = DatePickerDefaults.colors(containerColor = colors.surface),showModeToggle = false)
-                val from = state.selectedStartDateMillis?.let { LocalDate.ofEpochDay(it / DAY_MS) }
-                val to = state.selectedEndDateMillis?.let { LocalDate.ofEpochDay(it / DAY_MS) }
-                val label = when {
-                    from == null -> "Select a day"
-                    to == null || to == from -> from.format(format)
-                    else -> "${from.format(format)} – ${to.format(format)}"
-                }
+                val label = if(to == null || to == from) from.format(format)
+                    else "${from.format(format)} – ${to.format(format)}"
                 Box(Modifier.padding(horizontal = gutter,vertical = 8.dp)) {
-                    Action("Apply · $label",from != null) {
-                        start = requireNotNull(from).toEpochDay()
+                    Action("Apply · $label") {
+                        start = from.toEpochDay()
                         end = to?.toEpochDay() ?: start
                         selected = "Custom"
                         open = false

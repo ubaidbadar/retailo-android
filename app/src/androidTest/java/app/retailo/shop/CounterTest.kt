@@ -317,4 +317,20 @@ class CounterTest {
         ui.onNodeWithText("Rs 750").assertExists()
         Assert.assertEquals(1,customerCalls)
     }
+
+    @Test fun selectAcrossMonthsOnCompactScreen() {
+        start(listOf("orders:view","reports:view"))
+        val end = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Karachi")).withDayOfMonth(1)
+        val begin = end.minusDays(1)
+        val format = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy",java.util.Locale.ENGLISH)
+        ui.onNodeWithContentDescription("Bills").performClick()
+        ui.onNodeWithContentDescription("Pick dates").performClick()
+        ui.onNodeWithContentDescription("Previous month").performClick()
+        ui.onNodeWithContentDescription(begin.format(format)).performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Next month").performClick()
+        ui.onNodeWithContentDescription(end.format(format)).performClick()
+        ui.onNodeWithText("Apply ·",substring = true).performClick()
+        ui.waitForIdle()
+        Assert.assertTrue(historyRequest.contains("from=$begin&to=$end"))
+    }
 }
