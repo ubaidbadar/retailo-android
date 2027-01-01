@@ -27,14 +27,24 @@ import org.json.JSONArray
             buy -> History("purchases?supplierId=${v.arg}","purchases")
             v.arg.isNotBlank() -> History("orders?customerId=${v.arg}&allDates=true","rows")
             else -> {
-                Field("Bill number or customer",term,kind = "search") { term = it }
-                Range { dates -> History("orders/history?$dates&q=${search.url()}","orders") }
+                Field("Bill, customer or product",term,kind = "search") { term = it }
+                Range { dates ->
+                    var filter by rememberSaveable(dates,search) { mutableStateOf("All") }
+                    val params = mapOf("All" to "","Paid" to "&payment=paid","Khata" to "&payment=khata",
+                        "Returned" to "&returned=1","Cancelled" to "&status=cancelled")
+                    History("orders/history?$dates&q=${search.url()}${params.getValue(filter)}","orders") { summary ->
+                        val counts = listOf(summary.optInt("count"),summary.o("byPayment").optInt("paid"),
+                            summary.o("byPayment").optInt("khata"),summary.optInt("returned"),summary.o("byStatus").optInt("cancelled"))
+                        val options = params.keys.filterIndexed { i, label -> i == 0 || counts[i] > 0 || filter == label }
+                        if(options.size > 2 || filter != "All") Choices(options,filter) { filter = it }
+                    }
+                }
             }
         }
     }
 }
 
-@Composable private fun Shop.History(base: String, field: String) {
+@Composable private fun Shop.History(base: String, field: String, filters: (@Composable (Obj) -> Unit)? = null) {
     val buy = field == "purchases"
     var cursors by rememberSaveable(base) { mutableStateOf<List<String>>(arrayListOf("")) }
     val cursor = cursors.last()
@@ -44,8 +54,9 @@ import org.json.JSONArray
             LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
                 if (result.has("summary")) item {
                     val summary = result.o("summary")
-                    val count = summary.optInt("count")
+                    val count = summary.optInt("count") - summary.o("byStatus").optInt("cancelled")
                     Panel(true) { PairRow(if(count == 1) "1 bill" else "$count bills",summary.rs("sales")) }
+                    filters?.invoke(summary)
                 }
                 if(rows.isEmpty()) item { Empty(if(buy) Mark.Truck else Mark.Bills,if(buy) "No purchases yet" else "No bills found") }
                 items(rows,key = { it.id }) { record ->
