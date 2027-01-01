@@ -48,19 +48,34 @@ private const val DAY_MS = 86_400_000L
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today.toEpochDay()*DAY_MS
             })
-        DatePickerDialog(onDismissRequest = { open = false },confirmButton = {
-            TextButton(enabled = state.selectedStartDateMillis != null,onClick = {
-                start = requireNotNull(state.selectedStartDateMillis)/DAY_MS
-                end = state.selectedEndDateMillis?.div(DAY_MS) ?: start
-                selected = "Custom"
-                open = false
-            }) { Text("Apply") }
-        },dismissButton = { Link("Cancel") { open = false } }) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
-                Box(Modifier.padding(horizontal = 12.dp,vertical = 6.dp)) {
+        ModalBottomSheet(onDismissRequest = { open = false },containerColor = colors.surface,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 570.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = gutter),verticalAlignment = Alignment.CenterVertically) {
+                    Heading("Pick dates")
+                    Spacer(Modifier.weight(1f))
+                    Link("Cancel") { open = false }
+                }
+                Box(Modifier.padding(horizontal = 8.dp)) {
                     Choices(presets.keys.toList(),selected,wrap = true) { selected = it; open = false }
                 }
-                DateRangePicker(state,modifier = Modifier.weight(1f),title = null,headline = null,showModeToggle = false)
+                DateRangePicker(state,modifier = Modifier.weight(1f),title = null,headline = null,
+                    colors = DatePickerDefaults.colors(containerColor = colors.surface),showModeToggle = false)
+                val from = state.selectedStartDateMillis?.let { LocalDate.ofEpochDay(it / DAY_MS) }
+                val to = state.selectedEndDateMillis?.let { LocalDate.ofEpochDay(it / DAY_MS) }
+                val label = when {
+                    from == null -> "Select a day"
+                    to == null || to == from -> from.format(format)
+                    else -> "${from.format(format)} – ${to.format(format)}"
+                }
+                Box(Modifier.padding(horizontal = gutter,vertical = 8.dp)) {
+                    Action("Apply · $label",from != null) {
+                        start = requireNotNull(from).toEpochDay()
+                        end = to?.toEpochDay() ?: start
+                        selected = "Custom"
+                        open = false
+                    }
+                }
             }
         }
     }
@@ -191,6 +206,8 @@ private data class Metric(val name: String,val value: String,val note: String = 
         if(can("orders:view")) Entry("Bill history","Find a receipt or return items",mark = Mark.Bills) { go("orders","Bills",root = true) }
         if(can("customers:view")) Entry("Customer khata","Balances and payments",mark = Mark.Book) { go("khata","Khata") }
         if(can("purchases:manage")) Action("+ New purchase") { go("buy","New purchase") }
+        if(links.isEmpty() && !can("orders:view") && can("orders:create"))
+            Empty(Mark.Cart,"Ready for a sale","Tap + to start a bill.")
         if(links.isEmpty() && !can("orders:view") && !can("orders:create"))
             Empty(Mark.Shield,"No store tools assigned","Ask the owner to check your role.")
     }
@@ -212,7 +229,7 @@ private fun menuIcon(route: String) = when(route) {
 
 @Composable fun Shop.More() {
     Page {
-        if(!terminal) Entry("My account",me.o("user").s("email"),initials = true) { go("account","My account") }
+        if(!terminal) Entry("My account",me.o("user").s("email").ifBlank { me.o("user").name },mark = Mark.People) { go("account","My account") }
         Entry(store.name,branch.name,photo = store.s("logo"),mark = Mark.Store) { if (terminal) lockCounter() else go("stores","Your stores") }
         val groups = listOf(
             "Store" to listOf(

@@ -78,6 +78,7 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
         onDispose { if(checkoutBack === handler) checkoutBack = null }
     }
     val menuState = remember { MenuSnapshot() }
+    val contacts = remember(refresh) { MenuSnapshot() }
     if(leaving) Sheet("Leave this bill?",{ leaving = false }) {
         Hint("Keep a draft on this device or discard the unsaved bill.")
         Action("Keep draft",!busy) {
@@ -122,7 +123,7 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                             lines = restored
                             party = if(can("customers:view")) saved.customer else ""
                             method = saved.payment
-                            credit = saved.credit
+                            credit = saved.credit && can("customers:view")
                             delivery = saved.delivery
                             f.values.putAll(saved.fields)
                             if(!can("orders:discount")) f.values.remove("discount")
@@ -151,92 +152,96 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
     fun closeBill() { error = ""; picking = true }
     ModalBottomSheet(onDismissRequest = { closeBill() },sheetState = sheet,
         containerColor = colors.background,shape = RoundedCornerShape(topStart = 24.dp,topEnd = 24.dp)) {
-    Column(Modifier.fillMaxWidth().fillMaxHeight(.91f).imePadding().padding(horizontal = gutter)) {
-        LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(gap)) {
-            item {
-                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                    Heading("Basket (${lines.size})")
-                    Spacer(Modifier.weight(1f))
-                    Link("+ Add products") { scope.launch { sheet.hide(); closeBill() } }
-                }
-                if(lines.isEmpty()) Empty(Mark.Cart,"Your basket is empty","Add a product to continue.")
-            }
-            itemsIndexed(lines,key = { _, line -> line.product + line.size }) { index,line ->
-                BasketLine(line,buy,editable,
-                    change = { next -> replace(lines.toMutableList().apply { set(index,next) }) },
-                    remove = { replace(lines - line); if(lines.isEmpty() && !buy) runTask { saveDraft(null) } })
-            }
-            item {
-                val people = if (buy) "suppliers" else "customers"
-                if (buy || can("customers:view")) Load(people) {
-                    Picker(if (buy) "Supplier" else "Customer",it.rows(),party,!buy) { id -> party = id }
-                    if (can(if (buy) "purchases:manage" else "customers:manage"))
-                        Link(if (buy) "+ Supplier" else "+ Customer") { go(if(buy) "supplierEdit" else "customerEdit",if(buy) "New supplier" else "New customer") }
-                }
-            }
-            item {
-                Panel {
-                    if (buy) f.Input("billNo","Supplier bill number")
-                    else Choices(listOf("Counter","Delivery"),if (delivery) "Delivery" else "Counter") { delivery = it == "Delivery" }
-                    if (delivery) {
-                        f.Input("address","Delivery address")
-                        f.Input("area","Area")
-                        f.Input("rider","Rider")
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.91f).imePadding().padding(horizontal = gutter)) {
+            LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(gap)) {
+                item {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                        Heading("Basket (${lines.size})")
+                        Spacer(Modifier.weight(1f))
+                        Link("+ Add products") { scope.launch { sheet.hide(); closeBill() } }
                     }
-                    if (buy || can("orders:discount")) f.Input("discount","Discount (Rs)","number")
-                    if (buy || delivery) f.Input("fee",if(buy) "Additional cost" else "Delivery fee","number")
+                    if(lines.isEmpty()) Empty(Mark.Cart,"Your basket is empty","Add a product to continue.")
                 }
-                Spacer(Modifier.height(gap))
-                Panel {
-                    Heading("Payment")
-                    Choices(methods,method,wrap = true) { method = it }
-                    if (!buy) Choices(listOf("Paid","Khata"),if(credit) "Khata" else "Paid") { credit = it == "Khata" }
-                    if (credit || buy && can("purchases:pay")) f.Input("paid","Paid now","number")
-                    if (buy) f.Input("note","Note")
-                    HorizontalDivider(color = colors.outlineVariant)
-                    PairRow("Subtotal",money(sum.subtotal))
-                    if(sum.discount > 0) PairRow("Discount","− "+money(sum.discount))
-                    if(fee > 0) PairRow(if(buy) "Additional cost" else "Delivery fee",money(fee))
-                    if (!buy) PairRow("Tax ($taxRate%)",money(sum.tax))
-                    PairRow("Total",money(sum.total))
-                    if (buy || credit) PairRow("Balance",money(sum.total-paid))
+                itemsIndexed(lines,key = { _, line -> line.product + line.size }) { index,line ->
+                    BasketLine(line,buy,editable,
+                        change = { next -> replace(lines.toMutableList().apply { set(index,next) }) },
+                        remove = { replace(lines - line); if(lines.isEmpty() && !buy) runTask { saveDraft(null) } })
+                }
+                item {
+                    Panel {
+                        Heading("Payment")
+                        Choices(methods,method,wrap = true) { method = it }
+                        if (!buy && can("customers:view")) Choices(listOf("Paid","Khata"),if(credit) "Khata" else "Paid") { credit = it == "Khata" }
+                        if (credit || buy && can("purchases:pay")) f.Input("paid","Paid now","number")
+                        if (buy) f.Input("note","Note")
+                    }
+                }
+                item {
+                    val people = if (buy) "suppliers" else "customers"
+                    if (buy || can("customers:view")) Load(people,contacts) {
+                        Picker(if (buy) "Supplier" else "Customer",it.rows(),party,!buy) { id -> party = id }
+                        if (can(if (buy) "purchases:manage" else "customers:manage"))
+                            Link(if (buy) "+ Supplier" else "+ Customer") { go(if(buy) "supplierEdit" else "customerEdit",if(buy) "New supplier" else "New customer") }
+                    }
+                }
+                item {
+                    Panel {
+                        if (buy) f.Input("billNo","Supplier bill number")
+                        else Choices(listOf("Counter","Delivery"),if (delivery) "Delivery" else "Counter") { delivery = it == "Delivery" }
+                        if (delivery) {
+                            f.Input("address","Delivery address")
+                            f.Input("area","Area")
+                            f.Input("rider","Rider")
+                        }
+                        if (buy || can("orders:discount")) f.Input("discount","Discount (Rs)","number")
+                        if (buy || delivery) f.Input("fee",if(buy) "Additional cost" else "Delivery fee","number")
+                    }
+                    Spacer(Modifier.height(gap))
+                    Panel {
+                        HorizontalDivider(color = colors.outlineVariant)
+                        PairRow("Subtotal",money(sum.subtotal))
+                        if(sum.discount > 0) PairRow("Discount","− "+money(sum.discount))
+                        if(fee > 0) PairRow(if(buy) "Additional cost" else "Delivery fee",money(fee))
+                        if (!buy) PairRow("Tax ($taxRate%)",money(sum.tax))
+                        PairRow("Total",money(sum.total))
+                        if (buy || credit) PairRow("Balance",money(sum.total-paid))
+                    }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            if(error.isNotBlank()) Text(error,color = colors.error,style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            Action(if (buy) "Record purchase   ·   ${money(sum.total)}" else "Save bill   ·   ${money(sum.total)}",
+                !busy && lines.isNotEmpty()) {
+                when {
+                    lines.any { !it.valid() || !buy && it.price.toDouble() <= 0 } -> error = "Check quantity and rate on each line."
+                    (buy || credit) && party.isEmpty() -> error = if(buy) "Choose a supplier." else "Choose a customer for khata."
+                    delivery && f["address"].isBlank() -> error = "Enter the delivery address."
+                    listOf("discount","fee","paid").any { f[it].isNotBlank() && !f[it].matches(Regex("[0-9]{1,9}")) } ->
+                        error = "Use whole rupees for discounts, fees and payments."
+                    sum.discount > sum.subtotal || paid > sum.total -> error = "Check the discount and amount paid."
+                    else -> {
+                        val body = obj("clientId" to clientId,"discount" to sum.discount,
+                            "items" to JSONArray().apply { lines.forEach { put(it.json(buy)) } })
+                        if (buy) body.put("supplierId",party).put("method",method).put("paid",paid)
+                            .put("billNo",f["billNo"]).put("extra",fee).put("note",f["note"])
+                        else {
+                            if (party.isNotBlank()) body.put("customerId",party)
+                            body.put("branchId",branch.id).put("paymentStatus",if(credit) "khata" else "paid")
+                                .put("paymentMethod",method).put("paidNow",paid).put("type",if(delivery) "delivery" else "takeaway")
+                            if (delivery) body.put("deliveryFee",fee).put("address",f["address"]).put("area",f["area"]).put("rider",f["rider"])
+                        }
+                        val done: (Obj) -> Unit = {
+                            pop()
+                            if (can("$path:view")) go(if(buy) "purchase" else "bill",if(buy) "Purchase" else "Bill",it.id)
+                        }
+                        if (buy) save(path,body,done = done)
+                        else placeBill(body.put("placedAt",java.time.Instant.now().toString()),sum.total,done)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(8.dp))
-        if(error.isNotBlank()) Text(error,color = colors.error,style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
-        Action(if (buy) "Record purchase   ·   ${money(sum.total)}" else "Save bill   ·   ${money(sum.total)}",
-            !busy && lines.isNotEmpty()) {
-            when {
-                lines.any { !it.valid() || !buy && it.price.toDouble() <= 0 } -> error = "Check quantity and rate on each line."
-                (buy || credit) && party.isEmpty() -> error = if(buy) "Choose a supplier." else "Choose a customer for khata."
-                delivery && f["address"].isBlank() -> error = "Enter the delivery address."
-                listOf("discount","fee","paid").any { f[it].isNotBlank() && !f[it].matches(Regex("[0-9]{1,9}")) } ->
-                    error = "Use whole rupees for discounts, fees and payments."
-                sum.discount > sum.subtotal || paid > sum.total -> error = "Check the discount and amount paid."
-                else -> {
-                    val body = obj("clientId" to clientId,"discount" to sum.discount,
-                        "items" to JSONArray().apply { lines.forEach { put(it.json(buy)) } })
-                    if (buy) body.put("supplierId",party).put("method",method).put("paid",paid)
-                        .put("billNo",f["billNo"]).put("extra",fee).put("note",f["note"])
-                    else {
-                        if (party.isNotBlank()) body.put("customerId",party)
-                        body.put("branchId",branch.id).put("paymentStatus",if(credit) "khata" else "paid")
-                            .put("paymentMethod",method).put("paidNow",paid).put("type",if(delivery) "delivery" else "takeaway")
-                        if (delivery) body.put("deliveryFee",fee).put("address",f["address"]).put("area",f["area"]).put("rider",f["rider"])
-                    }
-                    val done: (Obj) -> Unit = {
-                        pop()
-                        if (can("$path:view")) go(if(buy) "purchase" else "bill",if(buy) "Purchase" else "Bill",it.id)
-                    }
-                    if (buy) save(path,body,done = done)
-                    else placeBill(body.put("placedAt",java.time.Instant.now().toString()),sum.total,done)
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-    }
     }
 }
 

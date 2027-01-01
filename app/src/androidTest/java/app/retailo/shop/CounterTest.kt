@@ -17,6 +17,7 @@ class CounterTest {
     private val cashier = java.util.UUID.randomUUID().toString()
     private val sent = mutableListOf<String>()
     private var menuCalls = 0
+    private var customerCalls = 0
     private var historyRequest = ""
     private fun start(permissions: List<String>, failFirst: Boolean = false, dropped: Boolean = false, expired: Boolean = false, signedIn: Boolean = true) {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -49,6 +50,13 @@ class CounterTest {
                         .put(obj("_id" to "p3","name" to "Wall Putty","unit" to "kg",
                             "sizes" to JSONArray().put(obj("_id" to "s3","name" to "Small","price" to 320,"stock" to 0))
                                 .put(obj("_id" to "s4","name" to "Large","barcode" to "51234567","price" to 540,"stock" to 12)))))
+                }
+                "customers" -> {
+                    customerCalls++
+                    obj("rows" to JSONArray()
+                        .put(obj("_id" to "1","name" to "Ali","phone" to "03001234567","khataBalance" to 250))
+                        .put(obj("_id" to "2","name" to "Noor","phone" to "03005557777","khataBalance" to 500))
+                        .put(obj("_id" to "3","name" to "Ayan","khataBalance" to 0)))
                 }
                 "orders/history" -> {
                     historyRequest = path
@@ -295,5 +303,18 @@ class CounterTest {
         ui.onNodeWithText("View bill").performClick()
         ui.onNode(hasText("Save bill",substring = true) and hasText("540",substring = true)).assertExists()
         Assert.assertEquals(1,menuCalls)
+    }
+
+    @Test fun khataUsesOutstandingTotalsDuringLocalSearch() {
+        start(listOf("customers:view"))
+        ui.onNodeWithText("Customer khata").performClick()
+        ui.onNodeWithText("Rs 750").assertExists()
+        ui.onNodeWithText("Ayan").assertDoesNotExist()
+        preview("khata")
+        ui.onNode(hasSetTextAction()).performTextInput("+92 300 1234567")
+        ui.onNodeWithText("Ali").assertExists()
+        ui.onNodeWithText("Noor").assertDoesNotExist()
+        ui.onNodeWithText("Rs 750").assertExists()
+        Assert.assertEquals(1,customerCalls)
     }
 }

@@ -10,7 +10,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.retailo.shop.data.*
-import kotlinx.coroutines.*
 import java.util.UUID
 import android.content.Intent
 import android.net.Uri
@@ -27,22 +26,50 @@ import android.net.Uri
     when(v.route) {
         "suppliers","customers","khata" -> {
             var q by rememberSaveable { mutableStateOf("") }
-            var filter by rememberSaveable { mutableStateOf(if(v.route == "khata") "khata" else "all") }
-            Column(Modifier.padding(horizontal = gutter)) {
-                Field("Find by name or phone",q,kind = "search") { q = it }
-                if (!supplier) Choices(listOf("all","khata","vip","inactive"),filter) { filter = it }
-                FlowRow {
-                    if (edit) Link("+ New ${title.lowercase()}") { go(title.lowercase()+"Edit","New ${title.lowercase()}") }
+            val khata = v.route == "khata"
+            var filter by rememberSaveable { mutableStateOf(if(khata) "khata" else "all") }
+            Column(Modifier.padding(horizontal = gutter),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Field("Find by name, area or phone",q,kind = "search") { q = it }
+                if(!supplier && !khata) Choices(listOf("all","khata","vip","inactive"),filter) { filter = it }
+                if(!khata && (edit || !supplier && can("customers:import"))) FlowRow {
+                    if(edit) Link("+ New ${title.lowercase()}") { go(title.lowercase()+"Edit","New ${title.lowercase()}") }
                     if(!supplier && can("customers:import")) Link("Import CSV") { go("importCustomers","Import customers") }
                 }
-                var term by remember { mutableStateOf(q) }
-                LaunchedEffect(q) { delay(300); term = q }
-                Load(if (supplier) path else "customers?segment=$filter&q=${term.url()}") { result ->
-                    val people = result.rows().filter { !supplier || join(it.name,it.s("phone")).contains(q,true) }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if(people.isEmpty()) item { Empty(Mark.People,if(q.isBlank()) "No contacts here yet" else "No matching contacts") }
-                        items(people,key = { it.id }) { row ->
-                            Entry(row.name,row.s("phone"),row.rs(balance),initials = true) { go(title.lowercase(),row.name,row.id) }
+                Load(if(supplier) path else "customers?segment=$filter") { result ->
+                    val all = remember(result) {
+                        val rows = result.rows()
+                        if(khata) rows.filter { it.optDouble(balance,0.0) > 0 }
+                            .sortedByDescending { it.optDouble(balance,0.0) } else rows
+                    }
+                    if(khata) {
+                        val total = remember(all) { all.sumOf { it.optDouble(balance,0.0) } }
+                        Panel {
+                            PairRow("Total outstanding",money(total))
+                            PairRow("Customers owing",all.size.toString())
+                        }
+                    }
+                    val people = remember(all,q) {
+                        val term = q.trim()
+                        val digits = term.filter(Char::isDigit).replaceFirst(Regex("^(0092|92|0)(?=3)"),"")
+                        if(term.isBlank()) all else all.filter {
+                            it.name.contains(term,true) || it.s("area").contains(term,true) ||
+                                digits.isNotEmpty() && it.s("phone").filter(Char::isDigit).contains(digits)
+                        }
+                    }
+                    key(filter,q) {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp),contentPadding = PaddingValues(bottom = 16.dp)) {
+                            if(people.isEmpty()) item {
+                                Empty(if(khata) Mark.Book else Mark.People,when {
+                                    q.isNotBlank() -> "No matching contacts"
+                                    khata -> "No outstanding balances"
+                                    else -> "No contacts here yet"
+                                })
+                            }
+                            items(people,key = { it.id }) { row ->
+                                Entry(row.name,join(row.s("phone"),row.s("area")),row.rs(balance),initials = true) {
+                                    go(title.lowercase(),row.name,row.id)
+                                }
+                            }
                         }
                     }
                 }
