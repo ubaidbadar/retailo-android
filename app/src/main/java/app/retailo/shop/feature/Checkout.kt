@@ -6,7 +6,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.testTag
 import java.math.BigDecimal
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +36,7 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
     restore = { values -> values.chunked(6).map { Line(it[0],it[1],it[2],it[3],it[4],it[5]) } }
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Shop.Checkout(buy: Boolean) {
     val f = form()
     var lines by rememberSaveable(stateSaver = basketSaver) { mutableStateOf(emptyList<Line>()) }
@@ -40,7 +46,17 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
     var credit by rememberSaveable { mutableStateOf(false) }
     var delivery by rememberSaveable { mutableStateOf(false) }
     var party by rememberSaveable { mutableStateOf("") }
-    val clientId = rememberSaveable { UUID.randomUUID().toString() }
+    var clientId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var draftChecked by rememberSaveable { mutableStateOf(buy) }
+    var draft by remember { mutableStateOf<SaleDraft?>(null) }
+    var leaving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if(!draftChecked) {
+            try { draft = readDraft() }
+            catch(e: Exception) { error = fail(e) }
+            draftChecked = draft == null
+        }
+    }
     val fee = if (delivery || buy) f["fee"].toLongOrNull() ?: 0 else 0
     val taxRate = if (buy) 0.0 else settings.o("taxByPaymentMethod").optDouble(method,0.0)
     val discount = f["discount"].toLongOrNull() ?: 0
@@ -52,109 +68,180 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
     DisposableEffect(currentVisit,picking,lines.isEmpty()) {
         val handler = {
             when {
-                picking && lines.isNotEmpty() -> picking = false
+                !picking -> picking = true
                 lines.isEmpty() -> pop()
-                else -> ask("Discard this basket?") { pop() }
+                buy -> ask("Discard this basket?") { pop() }
+                else -> leaving = true
             }
         }
         if(page == currentVisit) checkoutBack = handler
         onDispose { if(checkoutBack === handler) checkoutBack = null }
     }
     val menuState = remember { MenuSnapshot() }
-    if (picking) {
-        val picker: @Composable (Obj) -> Unit = { menu ->
-            ProductPicker(menu, buy, lines, sum.subtotal, { picking = false }) { line ->
+    val contacts = remember(refresh) { MenuSnapshot() }
+    if(leaving) Sheet("Leave this bill?",{ leaving = false }) {
+        Hint("Keep a draft on this device or discard the unsaved bill.")
+        Action("Keep draft",!busy) {
+            val saved = SaleDraft(clientId,lines,party,method,credit,delivery,f.values.toMap())
+            runTask {
+                saveDraft(saved)
+                leaving = false
+                pop()
+            }
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.End) {
+            Link("Cancel") { leaving = false }
+            Link("Discard",true) {
+                runTask { saveDraft(null); leaving = false; pop() }
+            }
+        }
+    }
+    val focus = LocalFocusManager.current
+    val picker: @Composable (Obj) -> Unit = { menu ->
+            val saved = draft
+            if(!draftChecked && saved != null) {
+                val available = remember(menu,saved) {
+                    menu.rows("items").filterNot { it.optBoolean("hidden") }.associateBy { it.id }
+                }
+                val restored = remember(menu,saved) { saved.items.mapNotNull { line ->
+                    if(line.product.startsWith("quick-")) {
+                        if(can("menu:quick_add") || can("menu:update")) line else null
+                    } else {
+                        val product = available[line.product] ?: return@mapNotNull null
+                        val size = product.rows("sizes").find { it.id == line.size } ?: return@mapNotNull null
+                        line.copy(price = size.s("price"),unit = product.s("unit"),
+                            title = join(product.name,size.s("colour"),size.name,size.s("pack")))
+                    }
+                } }
+                Page {
+                    Panel {
+                        Heading("Unfinished bill")
+                        Hint("${saved.items.size} saved lines. Review current prices and quantities before saving.")
+                        if(restored.size < saved.items.size) Hint("${saved.items.size - restored.size} unavailable lines will be left out.")
+                        Action("Resume bill",restored.isNotEmpty() && !busy) {
+                            clientId = saved.id
+                            lines = restored
+                            party = if(can("customers:view")) saved.customer else ""
+                            method = saved.payment
+                            credit = saved.credit && can("customers:view")
+                            delivery = saved.delivery
+                            f.values.putAll(saved.fields)
+                            if(!can("orders:discount")) f.values.remove("discount")
+                            draftChecked = true
+                            draft = null
+                            picking = false
+                        }
+                        Link("Discard draft",true) {
+                            ask("Permanently discard this unfinished bill?") {
+                                runTask { saveDraft(null); draftChecked = true; draft = null }
+                            }
+                        }
+                    }
+                }
+            } else if(!draftChecked) Skeleton()
+            else ProductPicker(menu, buy, lines, sum.total, { focus.clearFocus(); picking = false }) { line ->
                 val old = lines.find { it.size == line.size && it.product == line.product }
                 if (old == null) replace(lines + line)
-                else replace(lines.map { if (it == old) it.copy(quantity = (it.quantity.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).plus(java.math.BigDecimal.ONE).toPlainString()) else it })
+                else replace(lines.map { if (it == old) it.copy(quantity = (it.quantity.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).plus(line.quantity.toBigDecimal()).toPlainString()) else it })
             }
         }
-        Load("menu",menuState,content = picker)
-        return
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
-        LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(gap)) {
-            item {
-                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                    Heading("Basket (${lines.size})")
-                    Spacer(Modifier.weight(1f))
-                    Link("+ Add products") { picking = true }
-                }
-                if(lines.isEmpty()) Empty(Mark.Cart,"Your basket is empty","Add a product to continue.")
-            }
-            itemsIndexed(lines,key = { _, line -> line.product + line.size }) { index,line ->
-                BasketLine(line,buy,editable,
-                    change = { next -> replace(lines.toMutableList().apply { set(index,next) }) },
-                    remove = { replace(lines - line) })
-            }
-            item {
-                val people = if (buy) "suppliers" else "customers"
-                if (buy || can("customers:view")) Load(people) {
-                    Picker(if (buy) "Supplier" else "Customer",it.rows(),party,!buy) { id -> party = id }
-                    if (can(if (buy) "purchases:manage" else "customers:manage"))
-                        Link(if (buy) "+ Supplier" else "+ Customer") { go(if(buy) "supplierEdit" else "customerEdit",if(buy) "New supplier" else "New customer") }
-                }
-            }
-            item {
-                Panel {
-                    if (buy) f.Input("billNo","Supplier bill number")
-                    else Choices(listOf("Counter","Delivery"),if (delivery) "Delivery" else "Counter") { delivery = it == "Delivery" }
-                    if (delivery) {
-                        f.Input("address","Delivery address")
-                        f.Input("area","Area")
-                        f.Input("rider","Rider")
+    Load("menu",menuState,content = picker)
+    if(picking || page != currentVisit) return
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun closeBill() { error = ""; picking = true }
+    ModalBottomSheet(onDismissRequest = { closeBill() },sheetState = sheet,
+        containerColor = colors.background,shape = RoundedCornerShape(topStart = 24.dp,topEnd = 24.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.91f).imePadding().padding(horizontal = gutter)) {
+            LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(gap)) {
+                item {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                        Heading("Basket (${lines.size})")
+                        Spacer(Modifier.weight(1f))
+                        Link("+ Add products") { scope.launch { sheet.hide(); closeBill() } }
                     }
-                    if (buy || can("orders:discount")) f.Input("discount","Discount (Rs)","number")
-                    if (buy || delivery) f.Input("fee",if(buy) "Additional cost" else "Delivery fee","number")
+                    if(lines.isEmpty()) Empty(Mark.Cart,"Your basket is empty","Add a product to continue.")
                 }
-                Spacer(Modifier.height(gap))
-                Panel {
-                    Heading("Payment")
-                    Choices(methods,method,wrap = true) { method = it }
-                    if (!buy) Choices(listOf("Paid","Khata"),if(credit) "Khata" else "Paid") { credit = it == "Khata" }
-                    if (credit || buy && can("purchases:pay")) f.Input("paid","Paid now","number")
-                    if (buy) f.Input("note","Note")
-                    HorizontalDivider(color = colors.outlineVariant)
-                    PairRow("Subtotal",money(sum.subtotal))
-                    if(sum.discount > 0) PairRow("Discount","− "+money(sum.discount))
-                    if(fee > 0) PairRow(if(buy) "Additional cost" else "Delivery fee",money(fee))
-                    if (!buy) PairRow("Tax ($taxRate%)",money(sum.tax))
-                    PairRow("Total",money(sum.total))
-                    if (buy || credit) PairRow("Balance",money(sum.total-paid))
+                itemsIndexed(lines,key = { _, line -> line.product + line.size }) { index,line ->
+                    BasketLine(line,buy,editable,
+                        change = { next -> replace(lines.toMutableList().apply { set(index,next) }) },
+                        remove = { replace(lines - line); if(lines.isEmpty() && !buy) runTask { saveDraft(null) } })
+                }
+                item {
+                    Panel {
+                        Heading("Payment")
+                        Choices(methods,method,wrap = true) { method = it }
+                        if (!buy && can("customers:view")) Choices(listOf("Paid","Khata"),if(credit) "Khata" else "Paid") { credit = it == "Khata" }
+                        if (credit || buy && can("purchases:pay")) f.Input("paid","Paid now","number")
+                        if (buy) f.Input("note","Note")
+                    }
+                }
+                item {
+                    val people = if (buy) "suppliers" else "customers"
+                    if (buy || can("customers:view")) Load(people,contacts) {
+                        Picker(if (buy) "Supplier" else "Customer",it.rows(),party,!buy) { id -> party = id }
+                        if (can(if (buy) "purchases:manage" else "customers:manage"))
+                            Link(if (buy) "+ Supplier" else "+ Customer") { go(if(buy) "supplierEdit" else "customerEdit",if(buy) "New supplier" else "New customer") }
+                    }
+                }
+                item {
+                    Panel {
+                        if (buy) f.Input("billNo","Supplier bill number")
+                        else Choices(listOf("Counter","Delivery"),if (delivery) "Delivery" else "Counter") { delivery = it == "Delivery" }
+                        if (delivery) {
+                            f.Input("address","Delivery address")
+                            f.Input("area","Area")
+                            f.Input("rider","Rider")
+                        }
+                        if (buy || can("orders:discount")) f.Input("discount","Discount (Rs)","number")
+                        if (buy || delivery) f.Input("fee",if(buy) "Additional cost" else "Delivery fee","number")
+                    }
+                    Spacer(Modifier.height(gap))
+                    Panel {
+                        HorizontalDivider(color = colors.outlineVariant)
+                        PairRow("Subtotal",money(sum.subtotal))
+                        if(sum.discount > 0) PairRow("Discount","− "+money(sum.discount))
+                        if(fee > 0) PairRow(if(buy) "Additional cost" else "Delivery fee",money(fee))
+                        if (!buy) PairRow("Tax ($taxRate%)",money(sum.tax))
+                        PairRow("Total",money(sum.total))
+                        if (buy || credit) PairRow("Balance",money(sum.total-paid))
+                    }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            if(error.isNotBlank()) Text(error,color = colors.error,style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            Action(if (buy) "Record purchase   ·   ${money(sum.total)}" else "Save bill   ·   ${money(sum.total)}",
+                !busy && lines.isNotEmpty()) {
+                when {
+                    lines.any { !it.valid() || !buy && it.price.toDouble() <= 0 } -> error = "Check quantity and rate on each line."
+                    (buy || credit) && party.isEmpty() -> error = if(buy) "Choose a supplier." else "Choose a customer for khata."
+                    delivery && f["address"].isBlank() -> error = "Enter the delivery address."
+                    listOf("discount","fee","paid").any { f[it].isNotBlank() && !f[it].matches(Regex("[0-9]{1,9}")) } ->
+                        error = "Use whole rupees for discounts, fees and payments."
+                    sum.discount > sum.subtotal || paid > sum.total -> error = "Check the discount and amount paid."
+                    else -> {
+                        val body = obj("clientId" to clientId,"discount" to sum.discount,
+                            "items" to JSONArray().apply { lines.forEach { put(it.json(buy)) } })
+                        if (buy) body.put("supplierId",party).put("method",method).put("paid",paid)
+                            .put("billNo",f["billNo"]).put("extra",fee).put("note",f["note"])
+                        else {
+                            if (party.isNotBlank()) body.put("customerId",party)
+                            body.put("branchId",branch.id).put("paymentStatus",if(credit) "khata" else "paid")
+                                .put("paymentMethod",method).put("paidNow",paid).put("type",if(delivery) "delivery" else "takeaway")
+                            if (delivery) body.put("deliveryFee",fee).put("address",f["address"]).put("area",f["area"]).put("rider",f["rider"])
+                        }
+                        val done: (Obj) -> Unit = {
+                            pop()
+                            if (can("$path:view")) go(if(buy) "purchase" else "bill",if(buy) "Purchase" else "Bill",it.id)
+                        }
+                        if (buy) save(path,body,done = done)
+                        else placeBill(body.put("placedAt",java.time.Instant.now().toString()),sum.total,done)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(8.dp))
-        Action(if (buy) "Record purchase   ·   ${money(sum.total)}" else "Save bill   ·   ${money(sum.total)}",
-            !busy && lines.isNotEmpty()) {
-            when {
-                lines.any { !it.valid() || !buy && it.price.toDouble() <= 0 } -> error = "Check quantity and rate on each line."
-                (buy || credit) && party.isEmpty() -> error = if(buy) "Choose a supplier." else "Choose a customer for khata."
-                delivery && f["address"].isBlank() -> error = "Enter the delivery address."
-                listOf("discount","fee","paid").any { f[it].isNotBlank() && !f[it].matches(Regex("[0-9]{1,9}")) } ->
-                    error = "Use whole rupees for discounts, fees and payments."
-                sum.discount > sum.subtotal || paid > sum.total -> error = "Check the discount and amount paid."
-                else -> {
-                    val body = obj("clientId" to clientId,"discount" to sum.discount,
-                        "items" to JSONArray().apply { lines.forEach { put(it.json(buy)) } })
-                    if (buy) body.put("supplierId",party).put("method",method).put("paid",paid)
-                        .put("billNo",f["billNo"]).put("extra",fee).put("note",f["note"])
-                    else {
-                        if (party.isNotBlank()) body.put("customerId",party)
-                        body.put("branchId",branch.id).put("paymentStatus",if(credit) "khata" else "paid")
-                            .put("paymentMethod",method).put("paidNow",paid).put("type",if(delivery) "delivery" else "takeaway")
-                        if (delivery) body.put("deliveryFee",fee).put("address",f["address"]).put("area",f["area"]).put("rider",f["rider"])
-                    }
-                    val done: (Obj) -> Unit = {
-                        pop()
-                        if (can("$path:view")) go(if(buy) "purchase" else "bill",if(buy) "Purchase" else "Bill",it.id)
-                    }
-                    if (buy) save(path,body,done = done)
-                    else placeBill(body.put("placedAt",java.time.Instant.now().toString()),sum.total,done)
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -164,18 +251,44 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
     val categories = remember(menu) { menu.rows("categories") }
     val selectedId = remember(categories,category) { categories.find { it.name == category }?.id }
     val quantities = remember(lines) { lines.associate { (it.product to it.size) to it.quantity } }
-    val variants = remember(menu,buy,search,category) {
-        menu.rows("items").asSequence()
-            .filter { (buy || !it.optBoolean("hidden")) && (category == "All" || it.s("categoryId") == selectedId) }
-            .flatMap { p ->
-                val all = join(p.name,p.s("brand"),p.s("description")).contains(search,true)
-                p.rows("sizes").asSequence().filter { size ->
-                    all || join(size.name,size.s("barcode"),size.s("code"),size.s("colour")).contains(search,true)
-                }.map { p to it }
-            }.toList()
+    val products = remember(menu,buy) { menu.rows("items").filter { buy || !it.optBoolean("hidden") } }
+    val variants = remember(products,search,category) {
+        products.mapNotNull { p ->
+            if(category != "All" && p.s("categoryId") != selectedId) return@mapNotNull null
+            val all = search.isBlank() || join(p.name,p.s("brand"),p.s("description")).contains(search,true)
+            val sizes = p.rows("sizes").filter { size ->
+                all || join(size.name,size.s("barcode"),size.s("code"),size.s("colour"),size.s("pack")).contains(search,true)
+            }
+            if(sizes.isEmpty()) null else p to sizes
+        }
+    }
+    var measure by remember { mutableStateOf<Line?>(null) }
+    measure?.let { line ->
+        var qty by remember { mutableStateOf("") }
+        val next = line.copy(quantity = qty)
+        Sheet(line.title,{ measure = null }) {
+            Field("Quantity (${line.unit})",qty,Modifier.testTag("lineQuantity"),kind = "number") { qty = it }
+            if(next.valid()) PairRow("Line total",money(next.amount))
+            Action("Add to bill",next.valid() && next.price.toDouble() > 0) { add(next); measure = null }
+        }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = gutter)) {
-        ProductSearch(search) { search = it }
+        ProductSearch(search,scan = { raw ->
+            val barcode = raw.trim()
+            val matches = if(barcode.isEmpty()) emptyList() else products.flatMap { p ->
+                p.rows("sizes").filter { it.s("barcode") == barcode }.map { p to it }
+            }
+            val hit = matches.singleOrNull()
+            if(hit == null) {
+                category = "All"
+                search = barcode
+            } else {
+                val (p,size) = hit
+                add(Line(p.id,size.id,join(p.name,size.s("colour"),size.name,size.s("pack")),
+                    p.s("unit"),size.s(if(buy) "cost" else "price")))
+                search = ""
+            }
+        }) { search = it }
         if (!buy && (can("menu:quick_add") || can("menu:update"))) {
             var quick by remember { mutableStateOf(false) }
             if(search.isNotBlank() || variants.isEmpty()) Link("+ Quick product") { quick = true }
@@ -201,38 +314,9 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
         key(search,category) {
             LazyColumn(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if(variants.isEmpty()) item { Empty(Mark.Search,"No matching products","Try another name or barcode.") }
-                items(variants,key = { (p,size) -> p.id + "/" + size.id }) { (p,size) ->
-                    val price = size.s(if(buy) "cost" else "price")
-                    val title = join(p.name,size.name)
-                    val qty = quantities[p.id to size.id]
-                    val photo = p.s("photo")
-                    Surface(onClick = { add(Line(p.id,size.id,title,p.s("unit"),price)) },
-                        shape = rounded, color = colors.surface,
-                        border = BorderStroke(1.dp,if(qty == null) colors.outlineVariant else colors.primary)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if(photo.isBlank()) Tile(Mark.Box)
-                            else coil.compose.AsyncImage(if(photo.startsWith("/")) BuildConfig.API + photo else photo,
-                                null,Modifier.size(44.dp).clip(control),contentScale = ContentScale.Crop)
-                            Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(title,style = MaterialTheme.typography.titleSmall,maxLines = 2,overflow = TextOverflow.Ellipsis)
-                                val stock = size.optDouble("stock",0.0)
-                                val stockLabel = when {
-                                    !size.has("stock") -> p.s("unit")
-                                    stock <= 0 -> "Out of stock"
-                                    else -> "${size.s("stock")} ${p.s("unit")}"
-                                }
-                                Text(join(p.s("brand"),stockLabel),style = MaterialTheme.typography.bodyMedium,
-                                    color = if(size.has("stock") && stock <= 0) colors.error else colors.onSurfaceVariant)
-                            }
-                            Text(if(price.isBlank()) (if(buy) "Set cost" else "No price") else money(price.toDoubleOrNull() ?: 0),
-                                style = MaterialTheme.typography.titleSmall)
-                            Box(Modifier.heightIn(min = 32.dp).widthIn(min = 32.dp).background(
-                                if(qty == null) colors.primaryContainer else colors.primary,control),contentAlignment = Alignment.Center) {
-                                if(qty == null) Glyph(Mark.Plus,Modifier.size(18.dp),colors.primary)
-                                else Text("×$qty",Modifier.padding(horizontal = 5.dp),color = colors.onPrimary,fontSize = 13.sp)
-                            }
-                        }
+                items(variants,key = { it.first.id }) { (p,sizes) ->
+                    ProductOptions(p,sizes,buy,quantities) { line ->
+                        if(!buy && line.unit in measuredUnits) measure = line else add(line)
                     }
                 }
             }
@@ -244,11 +328,88 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
                 Glyph(Mark.Cart,tint = colors.onSurfaceVariant)
                 Hint("Tap a product to add it")
             }
-        } else Action("Review (${lines.size})   ·   ${money(amount)}",click = review)
+        } else Button(onClick = review,modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            shape = control,contentPadding = PaddingValues(horizontal = 14.dp)) {
+            Text(lines.size.toString(),Modifier.background(colors.onPrimary.copy(alpha = .16f),control).padding(8.dp,4.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(money(amount),Modifier.weight(1f),style = MaterialTheme.typography.titleMedium)
+            Text(if(buy) "View purchase" else "View bill")
+            Glyph(Mark.Next,Modifier.size(18.dp))
+        }
         Spacer(Modifier.height(10.dp))
     }
 }
 
+
+private val measuredUnits = setOf("dozen","gallon","litre","kg","ft","m","length")
+
+@Composable private fun ProductOptions(p: Obj,sizes: List<Obj>,buy: Boolean,
+    quantities: Map<Pair<String,String>,String>,pick: (Line) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val photo = p.s("photo")
+    val shades = remember(sizes) { sizes.groupBy { it.s("colour") } }
+    var shade by rememberSaveable(sizes) { mutableStateOf("") }
+    val options = shades[shade]?.takeIf { shade.isNotEmpty() } ?: sizes
+    val single = if(shades.size <= 1) options.singleOrNull() else null
+    fun select(size: Obj) {
+        val label = join(p.name,size.s("colour"),size.name,size.s("pack"))
+        pick(Line(p.id,size.id,label,p.s("unit"),size.s(if(buy) "cost" else "price")))
+    }
+    Column(Modifier.fillMaxWidth().clip(rounded).background(colors.surface)
+        .border(1.dp,colors.outlineVariant,rounded)
+        .then(if(single != null) Modifier.clickable { select(single) } else Modifier)
+        .padding(12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            if(photo.isNotBlank()) coil.compose.AsyncImage(if(photo.startsWith("/")) BuildConfig.API + photo else photo,
+                null,Modifier.size(42.dp).clip(control),contentScale = ContentScale.Crop)
+            Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(p.name,style = MaterialTheme.typography.titleSmall,maxLines = 2,overflow = TextOverflow.Ellipsis)
+                val details = join(p.s("brand"),p.s("unit"))
+                if(details.isNotBlank()) Hint(details)
+            }
+            if(single != null) SizePrice(single,buy,quantities[p.id to single.id],Modifier.weight(.8f))
+        }
+        if(single == null) {
+            if(shades.size > 1 && shades.keys.none { it.isBlank() }) {
+                Choices(listOf("All colours") + shades.keys,shade.ifEmpty { "All colours" }) {
+                    shade = if(it == "All colours") "" else it
+                    expanded = false
+                }
+            }
+            val shown = if(expanded) options else options.take(6)
+            shown.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { size ->
+                        SizePrice(size,buy,quantities[p.id to size.id],Modifier.weight(1f).clip(control).clickable { select(size) })
+                    }
+                    if(pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            if(options.size > 6) Link(if(expanded) "Show fewer" else "+ ${options.size - 6} more sizes") { expanded = !expanded }
+        }
+    }
+}
+
+@Composable private fun SizePrice(size: Obj,buy: Boolean,qty: String?,modifier: Modifier) {
+    val rate = size.s(if(buy) "cost" else "price")
+    val label = join(size.s("colour"),size.name,size.s("pack")).ifBlank { size.s("code") }
+    Column(modifier.heightIn(min = 48.dp).background(if(qty == null) colors.background else colors.primaryContainer,control)
+        .border(1.dp,if(qty == null) colors.outlineVariant else colors.primary,control).padding(8.dp),
+        verticalArrangement = Arrangement.Center) {
+        if(label.isNotBlank()) Text(label,style = MaterialTheme.typography.labelMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if(rate.isBlank()) (if(buy) "Set cost" else "No price") else money(rate.toDoubleOrNull() ?: 0),
+                Modifier.weight(1f),style = MaterialTheme.typography.titleSmall)
+            if(qty == null) Glyph(Mark.Plus,Modifier.size(17.dp),colors.primary)
+            else Text("×$qty",style = MaterialTheme.typography.labelMedium,color = colors.primary)
+        }
+        if(size.has("stock")) {
+            val left = size.optDouble("stock",0.0)
+            Text(if(left <= 0) "None left" else "${size.s("stock")} left",style = MaterialTheme.typography.labelMedium,
+                color = if(left <= 0 && size.optDouble("minStock",0.0) > 0) colors.error else colors.onSurfaceVariant)
+        }
+    }
+}
 
 @Composable private fun BasketLine(line: Line,buy: Boolean,editable: Boolean,change: (Line) -> Unit,remove: () -> Unit) {
     var edit by remember { mutableStateOf(false) }
@@ -286,7 +447,7 @@ private val basketSaver = androidx.compose.runtime.saveable.listSaver<List<Line>
         var rate by remember { mutableStateOf(line.price) }
         val next = line.copy(quantity = qty,price = rate)
         Sheet(line.title,{ edit = false }) {
-            Field("Quantity (${line.unit})",qty,kind = "number") { qty = it }
+            Field("Quantity (${line.unit})",qty,Modifier.testTag("lineQuantity"),kind = "number") { qty = it }
             if(editable) Field(if(buy) "Unit cost" else "Unit price",rate,kind = "number") { rate = it }
             val valid = next.valid() && (buy || rate.toDouble() > 0)
             if(valid) PairRow("Line total",money(next.amount)) else Hint("Check the unit, quantity and price.")

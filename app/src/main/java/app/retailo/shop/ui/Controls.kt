@@ -91,7 +91,7 @@ fun join(vararg words: String) = words.filter { it.isNotBlank() }.joinToString("
 @Composable fun PairRow(title: String, value: String) {
     Row(Modifier.fillMaxWidth()) { Text(title, Modifier.weight(1f)); Text(value, fontWeight = FontWeight.SemiBold) }
 }
-@Composable fun Field(label: String, value: String, modifier: Modifier = Modifier, kind: String = "", change: (String) -> Unit) {
+@Composable fun Field(label: String, value: String, modifier: Modifier = Modifier, kind: String = "", submit: (() -> Unit)? = null, change: (String) -> Unit) {
     val type = when(kind) {
         "number" -> KeyboardType.Decimal
         "email" -> KeyboardType.Email
@@ -114,7 +114,10 @@ fun join(vararg words: String) = words.filter { it.isNotBlank() }.joinToString("
         colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = colors.surface, focusedContainerColor = colors.surface,
             unfocusedBorderColor = if(kind == "search") colors.outlineVariant else colors.outline),
         shape = control,
-        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = type),
+        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = type,
+            imeAction = if(submit == null) ImeAction.Default else ImeAction.Search),
+        keyboardActions = if(submit == null) androidx.compose.foundation.text.KeyboardActions.Default
+            else androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
         visualTransformation = if (kind == "password" && !show) PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = when {
             kind == "password" -> {{ IconButton({ show = !show }) {

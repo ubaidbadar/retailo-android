@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.*
 
 // One 24-unit stroke grid for navigation, actions and empty states.
 enum class Mark(private val data: String) {
+    Previous("M15 6L9 12L15 18"),
+    Calendar("M4 5H20V21H4Z M4 10H20 M8 3V7 M16 3V7 M8 14H10 M14 14H16 M8 17H10"),
     Home("M3 10L12 3L21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z"),
     Bills("M5 3H19V21L15.5 19L12 21L8.5 19L5 21Z M9 8H15 M9 12H13"),
     Menu("M4 6H20 M4 12H20 M4 18H20"),
