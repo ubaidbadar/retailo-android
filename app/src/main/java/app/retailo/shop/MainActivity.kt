@@ -199,9 +199,9 @@ private val tabs = listOf(
                                 if(!active) go(route,if(route == "home") store.name else title,root = true)
                             }.semantics { contentDescription = title },
                             horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
-                            if(!active || !largeText && extra >= .65f) Glyph(icon,Modifier.size(21.dp),ink)
+                            if(!active || !largeText && extra >= .55f) Glyph(icon,Modifier.size(if(active && compact) 18.dp else 21.dp),ink)
                             if(active && progress > .8f) {
-                                if(!largeText && extra >= .65f) Spacer(Modifier.width(if(compact) 4.dp else 6.dp))
+                                if(!largeText && extra >= .55f) Spacer(Modifier.width(if(compact) 3.dp else 6.dp))
                                 Text(title,modifier = Modifier.clearAndSetSemantics { },color = ink,fontSize = if(compact) 12.sp else 14.sp,
                                     fontWeight = FontWeight.SemiBold,maxLines = 1,overflow = TextOverflow.Ellipsis)
                             }
